@@ -60,9 +60,8 @@ if (store.get("bookmark") === null) store.set("bookmark", (await messages.since(
 
 /** Things that need a connector rather than a rule. */
 async function local(role: string, cmd: string, args: any): Promise<string | undefined> {
-  if (!["board", "open", "down", "connect", "prepare"].includes(cmd)) return;
+  if (!["board", "open", "down", "connect"].includes(cmd)) return;
   if (role !== "person") throw new Refused("only your person can do this");
-  if (cmd === "prepare") return [await engine.prepare?.(repo), engine.advice?.()].filter(Boolean).join("\n");
   if (cmd === "connect") return engine.connect ? await engine.connect(`http://127.0.0.1:${(server.address() as any).port}/connected`) : "there is nothing to connect here";
   if (cmd === "board") return messages.signIn?.() ?? "your message service has its own sign-in";
   if (cmd === "down") { setTimeout(stop, 50); return "the team is stopping. Agents that are working finish their turn on their own"; }

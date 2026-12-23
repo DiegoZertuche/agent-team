@@ -69,11 +69,15 @@ test("a goal goes from the person to a merged, checked result", { skip: missing,
     // Files that hold keys are for this user only, and an agent session cannot pick up the person's key by accident.
     const dir = await team("where"); assert.equal(statSync(join(dir, "person.key")).mode & 0o077, 0); assert.equal(statSync(join(dir, "agents", worker.name, "team")).mode & 0o077, 0);
     await assert.rejects(new Promise((ok, bad) => execFile(TEAM, ["pause"], { cwd: repo, env: { ...env, TEAM_AS_PERSON: "", CLAUDECODE: "1" } }, (e, o, r) => (e ? bad(new Error(r)) : ok(o)))), /inside an agent session/);
+    // The office shows this team, and what the person writes there reaches it.
+    const link = new URL((await team("office")).split("\n")[0]), post = async (path: string, body: object, key = "") => await (await fetch(new URL(path, link.origin), { method: "POST", headers: { "x-office-key": key }, body: JSON.stringify(body) })).json() as any;
+    const { key } = await post("/sign-in", { code: link.hash.slice(1) }), [room] = (await post("/state", {}, key)).rooms; assert.deepEqual([room.name, room.up, room.goal, room.goal_state, room.done], ["demo", true, "add two files", "finished", 4]); assert.match(room.report, /team\/result/); assert.ok(room.agents[0].steps.length > 2);
+    assert.match((await post("/do", { room: room.id, cmd: "tell", args: { agent: "coordinator", text: "thank you all" } }, key)).text, /told coordinator/); await until("what the person wrote in the office", async () => /thank you all/.test(await team("log", "20"))); assert.match((await post("/do", { room: room.id, cmd: "answer", args: { id: 1, text: "approve" } }, key)).error, /no open question 1/); // a plan that is no longer there cannot be approved by a page that still shows it
     // A crash is named as one, and a restart keeps everything.
     process.kill(Number(execFileSync("pgrep", ["-f", `daemon.ts ${repo}`], { encoding: "utf8" })), "SIGKILL");
-    await until("the crash", async () => team("status").then(() => false, (e) => /stopped without being told to/.test(e.message))); await team("up");
+    await until("the crash", async () => team("status").then(() => false, (e) => /stopped without being told to/.test(e.message))); assert.equal((await post("/state", {}, key)).rooms[0].up, false); await team("up");
     assert.equal(JSON.parse(await team("status", "--json")).goal_state, "finished");
     await team("down"); await new Promise((r) => setTimeout(r, 500)); // nothing may be left running, not even the board of the runner that was killed
-    assert.throws(() => execFileSync("pgrep", ["-f", `data-dir ${home}`]), "a board is still running");
-  } finally { await team("down").catch(() => {}); rmSync(home, { recursive: true, force: true }); }
+    assert.deepEqual((await post("/state", {}, key)).rooms, []); assert.throws(() => execFileSync("pgrep", ["-f", `data-dir ${home}`]), "a board is still running");
+  } finally { await team("down").catch(() => {}); await team("office", "stop").catch(() => {}); rmSync(home, { recursive: true, force: true }); }
 });

@@ -1,0 +1,24 @@
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+export const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium"].find((f) => existsSync(f));
+/** A hidden browser with one page. `problems` has every error that the page ran into. */
+export async function browser() {
+  const dir = mkdtempSync(join(tmpdir(), "team-browser-")), p = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", "--no-first-run", `--user-data-dir=${dir}`, "--window-size=1440,1300", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+  const at = await new Promise<string>((ok, bad) => { let s = ""; p.stderr.on("data", (d) => { s += d; const m = s.match(/ws:\/\/(\S+?)\//); if (m) ok(m[1]); }); p.once("exit", () => bad(new Error(`the browser did not start: ${s}`))); });
+  const tab = (await (await fetch(`http://${at}/json`)).json() as any[]).find((t) => t.type === "page"), ws = new WebSocket(tab.webSocketDebuggerUrl); await new Promise((ok) => (ws.onopen = ok));
+  const waits = new Map<number, (r: any) => void>(), problems: string[] = []; let n = 0;
+  ws.onmessage = (m) => { const d = JSON.parse(String(m.data)); if (d.id) waits.get(d.id)?.(d); else if (d.method === "Runtime.exceptionThrown") problems.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text); };
+  const cdp = (method: string, params: object = {}) => new Promise<any>((ok) => { waits.set(++n, ok); ws.send(JSON.stringify({ id: n, method, params })); });
+  await cdp("Runtime.enable"); await cdp("Page.enable");
+  const js = async (code: string) => { const { result: r } = await cdp("Runtime.evaluate", { expression: code, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
+  return {
+    js, problems, go: (url: string) => cdp("Page.navigate", { url }), type: (text: string) => cdp("Input.insertText", { text }), key: async (key: string) => { for (const type of ["keyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, key }); },
+    click: async (x: number, y: number) => { for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); },
+    /** Wait until this is true in the page. */
+    until: async (code: string) => { for (const end = Date.now() + 8000; Date.now() < end;) { if (await js(`!!(${code})`).catch(() => false)) return; await new Promise((r) => setTimeout(r, 50)); } throw new Error(`this never became true in the page: ${code}\n${await js("document.body.innerText")}\n${problems.join("\n")}`); },
+    close: async () => { ws.close(); const gone = new Promise((ok) => p.once("exit", ok)); p.kill(); await gone; rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); },
+  };
+}

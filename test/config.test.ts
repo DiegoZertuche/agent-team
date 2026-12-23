@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { config } from "../src/project.ts";
+import { config, project } from "../src/project.ts";
 
 test("a repo's settings are filled in with defaults, and ones that cannot work are refused", () => {
   const repo = mkdtempSync(join(tmpdir(), "team-config-")), with_ = (limits: object) => { writeFileSync(join(repo, ".team/config.json"), JSON.stringify({ limits })); return config(repo); };
@@ -12,4 +12,9 @@ test("a repo's settings are filled in with defaults, and ones that cannot work a
     assert.deepEqual([with_({ max_agents: 5 }).limits.max_agents, with_({}).limits.max_agents], [5, 10]);
     assert.throws(() => with_({ max_agents: 4 }), /at least 5/); assert.throws(() => with_({ verifier_from: 3 }), /no limit called "verifier_from"/);
   } finally { rmSync(repo, { recursive: true, force: true }); }
+});
+test("in a folder without a team, the person hears how to start one, and a repo that git cannot read is not called empty", () => {
+  const dir = mkdtempSync(join(tmpdir(), "team-plain-"));
+  try { assert.throws(() => project(dir), /no team in this folder[\s\S]*`team up`/); writeFileSync(join(dir, ".git"), "gitdir: gone"); assert.throws(() => project(dir), /git cannot read this repo[\s\S]*gone/); }
+  finally { rmSync(dir, { recursive: true, force: true }); }
 });

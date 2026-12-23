@@ -1,16 +1,22 @@
-import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
-import { hookReply, readHook, withGuardrails } from "./guardrails/claude-code.ts";
-import { config, git, project } from "./project.ts";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createInterface } from "node:readline/promises";
+import { call } from "./client.ts";
+import { loadEngine } from "./connectors/index.ts";
+import { hookReply, readHook } from "./guardrails/claude-code.ts";
+import { closeOffice, openOffice } from "./office/open.ts";
+import { config, git, home, project } from "./project.ts";
+import { placeCommand, ready, setup } from "./setup.ts";
 
 const HELP = `team: a coordinator and the agents it briefs, on one repo
 
 You
-  init [--check CMD] [--protect GLOB,…]   set this repo up
-  up / down                               start or stop the runner and the board
+  up / down                               start or stop the team. The first \`up\` in a folder does the setup too
+  setup [--check CMD] [--protect GLOB,…] [--remote URL]
+                                          only get this folder ready: git, the team's files, and the engine
   goal TEXT                               say what you want done
+  office [stop]                           see all your teams at work, answer them and talk to them, in your browser
   board                                   a link to sign in to the team's board
   status                                  goal, agents, tasks, and what waits for you
   approve                                 accept the coordinator's plan
@@ -45,7 +51,7 @@ TEXT can be "-" to read it from standard input.`;
 
 const argv = process.argv.slice(2), cmd = argv.some((a) => a === "--help" || a === "-h") ? "help" : argv.shift() ?? "help";
 const flags: Record<string, string | true> = {}, words: string[] = [];
-const VALUE = ["check", "protect", "thread", "body", "needs", "reviewer", "files", "done"], SWITCH = ["json", "verify"];
+const VALUE = ["check", "protect", "remote", "thread", "body", "needs", "reviewer", "files", "done"], SWITCH = ["json", "verify"];
 for (let i = 0; i < argv.length; i++) {
   const m = argv[i].match(/^--([a-z]+)$/);
   if (m && VALUE.includes(m[1])) flags[m[1]] = argv[++i] ?? fail(`--${m[1]} needs a value`);
@@ -58,54 +64,59 @@ const text = (from: number) => { const w = words.slice(from).join(" "); return w
 /** Reads that are harmless anywhere. Everything else done with the person's key needs the person. */
 const READS = ["status", "tasks", "show", "log", "read", "search", "memory", "whoami"];
 
-async function call(path: string, dir: string, body: object, ms = 60_000) {
-  const file = join(dir, "port");
-  if (!existsSync(file)) throw new Error("the team is not running here. Run `team up`");
-  let r: Response;
-  try { r = await fetch(`http://127.0.0.1:${readFileSync(file, "utf8")}${path}`, { method: "POST", headers: { "x-agent-team": "1" }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) }); }
-  catch (e) {
-    if ((e as Error).name === "TimeoutError") throw new Error("the team did not answer in time");
-    throw new Error(process.env.TEAM_KEY ? "the program that runs the team has stopped. Commit your work and end your turn. Your person has to start it again, and nothing is lost"
-      : "the team stopped without being told to. Nothing is lost: run `team up` and it goes on where it was");
-  }
-  const j = await r.json() as { text?: string; error?: string };
-  if (j.error) throw new Error(j.error);
-  return j.text ?? "";
+/** An agent's session has the person's files at hand, so it could take the person's place by accident. */
+function personOnly() {
+  if (process.env.TEAM_KEY || (process.env.CLAUDECODE && !process.env.TEAM_AS_PERSON)) throw new Error("this is one of your person's commands, and it is off inside an agent session. They can run it in their own terminal");
 }
 async function rpc(c: string, args: object = {}) {
   const dir = process.env.TEAM_DIR || project(process.cwd()).dir;
   let key = process.env.TEAM_KEY;
   if (!key) {
-    if (process.env.CLAUDECODE && !process.env.TEAM_AS_PERSON && !READS.includes(c)) throw new Error("this is one of your person's commands, and it is off inside an agent session. They can run it in their own terminal");
+    if (!READS.includes(c)) personOnly();
     if (!existsSync(join(dir, "person.key"))) throw new Error("the team is not running here. Run `team up`");
     key = readFileSync(join(dir, "person.key"), "utf8").trim();
   }
   return call("/rpc", dir, { key, cmd: c, args });
 }
 
-function init() {
-  const { repo } = project(process.cwd()), file = join(repo, ".team/config.json"), set = join(repo, ".claude/settings.json");
-  mkdirSync(join(repo, ".team"), { recursive: true }); mkdirSync(join(repo, ".claude"), { recursive: true });
-  if (!existsSync(file)) writeFileSync(file, JSON.stringify({ messages: { use: "openboard" }, engine: { use: "t3" }, check: flags.check ?? "", start: "auto", alerts: true, limits: {} }, null, 2) + "\n");
-  const now = existsSync(set) ? JSON.parse(readFileSync(set, "utf8")) : {};
-  writeFileSync(set, JSON.stringify(withGuardrails(now, String(flags.protect ?? "").split(",").filter(Boolean)), null, 2) + "\n");
-  // Hooks are committed with the repo, so they call the command through one fixed place on each computer.
-  const bin = join(homedir(), ".agent-team/bin"); mkdirSync(bin, { recursive: true });
-  const q = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
-  writeFileSync(join(bin, "team"), `#!/bin/sh\nTEAM_NODE=${q(realpathSync(process.execPath))} exec ${q(resolve(import.meta.dirname, "../bin/team"))} "$@"\n`); chmodSync(join(bin, "team"), 0o755);
-  return `Set up ${repo}.\n\n1. Look at .team/config.json and .claude/settings.json, then commit both. Agents work in fresh copies, and only committed rules reach them.\n2. Run \`team up\`, then \`team goal "what you want done"\`.`;
+async function office() {
+  personOnly();
+  if (words[0] === "stop") return (await closeOffice()) ? "the office is closed. Your teams go on without it" : "the office was not open";
+  const link = await openOffice();
+  if (process.platform === "darwin" && process.stdout.isTTY) execFile("open", [link], () => {});
+  return `${link}\n\nThis link works once, for five minutes. After that, this browser stays signed in at ${new URL(link).origin}`;
+}
+const running = () => rpc("whoami").then(() => true, () => false);
+/** Asks for a remote, but only when there is a person at the keyboard. */
+const ask = process.stdin.isTTY && process.stdout.isTTY ? async (why?: string) => {
+  const rl = createInterface({ input: process.stdin, output: process.stdout }); rl.on("SIGINT", () => { console.log(); process.exit(130); });
+  try { return (await Promise.race([rl.question(`${why ? `${why}\n\n` : ""}Should this repo track one that is online, for example on GitHub?\nPaste its address, or press Enter for none: `), new Promise<string>((ok) => rl.once("close", () => ok("")))])).trim(); }
+  finally { rl.close(); }
+} : undefined;
+const setUp = () => setup(process.cwd(), { check: flags.check as string, protect: String(flags.protect ?? "").split(",").filter(Boolean), remote: flags.remote as string, ask });
+/** What the engine needs before it can start agents here, and what it has to tell the person. */
+async function prepare() {
+  const { repo, name, dir } = project(process.cwd()), engine = await loadEngine({ project: name, repo, dir, shared: home(), options: config(repo).engine });
+  return [await engine.prepare?.(repo), engine.advice?.()];
+}
+const lines = (...l: (string | undefined)[]) => l.filter(Boolean).join("\n");
+
+async function setupOnly() {
+  const did = await setUp(); placeCommand();
+  return lines(did || "This folder was already set up.", ...await prepare(), "Next: `team up` starts the team.");
 }
 async function up() {
+  const wishes = flags.check !== undefined || flags.protect !== undefined || flags.remote !== undefined;
+  if (await running()) { if (wishes) throw new Error("the team is already running. Run `team down` first, and then this again"); return "already running"; }
+  if (wishes || !ready(process.cwd())) console.log(await setUp());
+  placeCommand();
   const { repo, dir } = project(process.cwd()); config(repo);
-  if (await rpc("whoami").then(() => true, () => false)) return "already running";
-  let committed = ""; try { committed = git(repo, "show", "HEAD:.claude/settings.json"); } catch {}
-  if (!committed.includes("agent-team/bin/team")) throw new Error("the guardrails are not committed, so agents would start without them. Commit .claude/settings.json and .team/config.json first");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const log = join(dir, "daemon.log"), out = openSync(log, "a", 0o600);
   const child = spawn(realpathSync(process.execPath), ["--no-warnings", join(import.meta.dirname, "daemon.ts"), repo], { detached: true, stdio: ["ignore", out, out], cwd: repo });
   let ended = false; child.once("exit", () => (ended = true)); child.unref();
   for (let i = 0; i < 150 && !ended; i++) {
-    if (await rpc("whoami").then(() => true, () => false)) return ["running", await rpc("prepare").catch(() => "")].filter(Boolean).join("\n");
+    if (await running()) return lines("running", ...await prepare(), JSON.parse(await rpc("status", { json: true })).goal ? "" : 'Next: `team goal "what you want done"`. `team office` shows your teams in the browser.');
     await new Promise((r) => setTimeout(r, 200));
   }
   throw new Error(`it did not start:\n${readFileSync(log, "utf8").trim().split("\n").slice(-8).join("\n")}\n(${log})`);
@@ -139,7 +150,7 @@ async function report() {
 
 const num = (s?: string) => (s === undefined ? undefined : Number(s));
 const run: Record<string, () => Promise<string> | string> = {
-  help: () => HELP, init, up, hook,
+  help: () => HELP, setup: setupOnly, init: setupOnly, up, office, hook,
   where: () => process.env.TEAM_DIR || project(process.cwd()).dir,
   brief: () => rpc(cmd, { to: words[0] ?? "", title: words.slice(1).join(" "), body: flags.body === "-" ? readFileSync(0, "utf8") : flags.body, done: flags.done, needs: String(flags.needs ?? "").split(",").filter(Boolean).map(Number),
     files: flags.files === undefined ? undefined : String(flags.files).split(",").filter((f) => f && f !== "none"), verify: flags.verify, reviewer: flags.reviewer }),

@@ -2,10 +2,13 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { DEFAULT_LIMITS, type Limits } from "./core/types.ts";
 
 export const git = (dir: string, ...a: string[]) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 32 << 20 });
+/** What git itself said when it failed. */
+export const gitSaid = (e: unknown) => String((e as { stderr?: string }).stderr || (e as Error).message).trim();
+export const inRepo = (dir: string): boolean => existsSync(join(dir, ".git")) || (dirname(dir) !== dir && inRepo(dirname(dir)));
 export const home = () => process.env.AGENT_TEAM_HOME || join(homedir(), ".agent-team");
 
 export type Config = {
@@ -23,14 +26,14 @@ export type Config = {
 export function project(cwd: string) {
   let common: string;
   try { common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir").trim(); }
-  catch { throw new Error("this is not a git repository. The team needs one, because every agent works in its own copy"); }
+  catch (e) { throw new Error(inRepo(resolve(cwd)) ? `git cannot read this repo. It said: ${gitSaid(e)}` : "there is no team in this folder. Run `team up` to start one"); }
   const repo = realpathSync(dirname(common));
   const name = basename(repo).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project";
   return { repo, name, dir: join(home(), "projects", `${name}-${createHash("sha256").update(repo).digest("hex").slice(0, 8)}`) };
 }
 export function config(repo: string): Config {
   const file = join(repo, ".team/config.json");
-  if (!existsSync(file)) throw new Error("this repo has no team yet. Run `team init` first");
+  if (!existsSync(file)) throw new Error("this repo has no team yet. Run `team up`");
   const c = JSON.parse(readFileSync(file, "utf8"));
   for (const k of Object.keys(c.limits ?? {})) if (!(k in DEFAULT_LIMITS)) throw new Error(`.team/config.json: there is no limit called "${k}"`);
   const limits = { ...DEFAULT_LIMITS, ...c.limits };

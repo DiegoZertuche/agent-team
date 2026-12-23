@@ -35,11 +35,12 @@ type Row = Record<string, any>;
 /** One database file. SQLite makes each change whole and survives a restart. */
 export class Store {
   db: DatabaseSync;
-  constructor(file: string) {
-    this.db = new DatabaseSync(file);
-    this.db.exec("pragma journal_mode=wal; pragma busy_timeout=3000;");
+  constructor(file: string, readOnly = false) {
+    this.db = new DatabaseSync(file, { readOnly });
+    this.db.exec(readOnly ? "pragma busy_timeout=3000;" : "pragma journal_mode=wal; pragma busy_timeout=3000;");
     const { user_version: v } = this.one("pragma user_version")!;
     if (v !== VERSION && this.one("select 1 from sqlite_master where type='table'")) throw new Error(`${file} is from an earlier version of agent-team. Move it somewhere else to start again`);
+    if (readOnly) return;
     this.db.exec(SCHEMA); this.db.exec(`pragma user_version=${VERSION}`);
   }
   all(sql: string, ...a: any[]): Row[] { return this.db.prepare(sql).all(...a) as Row[]; }

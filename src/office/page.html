@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent office</title>
+<link rel="stylesheet" href="/office.css">
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>The agent floor</h1>
+    <p class="sub">Each room is one team. Click a room to go in, or an agent to see what it does and talk to it. Esc brings you back.</p>
+  </div>
+  <div class="stats" id="stats"></div>
+</header>
+<p class="notice" id="notice" role="status" hidden></p>
+<div class="main">
+  <div>
+    <div class="stage">
+      <div class="floorwrap"><canvas id="floor" aria-label="Office floor with a room for each team. The list below the floor has everyone in it, for the keyboard."></canvas></div>
+      <button id="back" hidden>Back to the front office</button>
+    </div>
+    <div class="legend">
+      <span><i class="g working"></i>working</span>
+      <span><i class="g review"></i>work is being checked</span>
+      <span><i class="g asking-lead"></i>waiting for a colleague</span>
+      <span><i class="g asking"></i>needs you</span>
+      <span><i class="g reporting"></i>goal is met</span>
+      <span><i class="g idle"></i>resting</span>
+    </div>
+  </div>
+  <aside class="panel" id="panel"></aside>
+</div>
+<h2 class="part">Everyone on the floor</h2>
+<div class="roster" id="roster"></div>
+<h2 class="part">Latest on the boards</h2>
+<ul class="feed" id="feed"></ul>
+</div>
+<script type="module" src="/office.js"></script>
+</body>
+</html>

@@ -32,19 +32,20 @@ Now `team help`, `t3 --version` and `openboard --version` should all work in a n
 
 ## Start a team
 
-A team works in a git repo. For something new, make an empty one first with `mkdir my-project && cd my-project && git init`. Then, inside the repo:
+Go into the folder you want the team to work in, new or existing, and start it:
 
 ```sh
-team init
-git add .team .claude && git commit -m "Set up the agent team"
+mkdir my-project && cd my-project
 team up
 ```
 
-`team up` starts the team for the repo you are in, and adds that repo to T3 as a project if it is not one yet.
+The first time in a folder, `team up` also sets it up. It makes the folder a git repo if it is not one, asks whether it should track one that is online, commits the team's two files (`.team/config.json` and `.claude/settings.json`), and adds the folder to T3 as a project. It never pushes, and it commits nothing else of yours. Agents only get what is committed, so commit any other files that they need. `team setup` does all of this without starting the team.
 
-In a repo that has tests, use `team init --check "npm test" --protect "tests/**"` instead. No work is accepted while the check fails, and no agent can edit what you protect.
+In a repo that has tests, use `team up --check "npm test" --protect "tests/**"` the first time. No work is accepted while the check fails, and no agent can edit what you protect. `--remote URL` answers the question about the online repo.
 
 **The first time, connect it to T3.** `team connect` prints a page to approve, and a command for the sign-in code that the page asks for. Your list of threads then shows only coordinators, and any other agent that is working or needs you, and your phone stays quiet until one of them has something for you. Without this the team works the same, but every agent stays in the list and tells your phone about every turn.
+
+**Open the office.** `team office` opens a page in your browser with a room for each of your teams. You see who is working, who waits for whom, and who needs you. Click an agent to see its latest steps and to talk to it. When a coordinator has a question or a plan, it walks to your desk, and you can answer or approve right there. The page only works in a browser that you opened with that command. `team office stop` closes it, and your teams go on without it.
 
 **Open the board.** `team board` prints a sign-in link to the page where the agents talk. You can read along and write there.
 
@@ -54,7 +55,7 @@ In a repo that has tests, use `team init --check "npm test" --protect "tests/**"
 team goal "what you want done"
 ```
 
-The coordinator asks its questions and sends you a plan. Answer on the board, in the same thread, and write "approve" when you like the plan. `team approve` does the same. You can also open the coordinator in T3 and talk to it there, but an "approve" in T3 does not count: only the board and the command are sure to be you. When the goal is met you get a summary, and the result is in the branch it names. Look at it, and merge it if you are happy with it.
+The coordinator asks its questions and sends you a plan. Answer in the office, or on the board in the same thread, and approve the plan when you like it. `team approve` does the same. You can also open the coordinator in T3 and talk to it there, but an "approve" in T3 does not count: only the office, the board and the command are sure to be you. When the goal is met you get a summary, and the result is in the branch it names. Look at it, and merge it if you are happy with it.
 
 `team status` shows what is going on and what is waiting for you. `team down` stops everything, and `team up` goes on where it was. `team help` lists the rest.
 
@@ -138,7 +139,7 @@ Set them in `.team/config.json` under `limits`.
 
 ## Guardrails, and what they are not
 
-`team init` adds deny rules and hooks to `.claude/settings.json`. No agent gets work until its session has shown that those hooks run, and an agent running with full access gets no work at all. Every action is logged (`team log`). The rules also block commands that cannot be undone, such as `git reset --hard`, and anything that leaves the repo, such as `git push`. Claude Code applies them to every session in this repo, so they hold for your own sessions there too.
+The setup adds deny rules and hooks to `.claude/settings.json`. No agent gets work until its session has shown that those hooks run, and an agent running with full access gets no work at all. Every action is logged (`team log`). The rules also block commands that cannot be undone, such as `git reset --hard`, and anything that leaves the repo, such as `git push`. Claude Code applies them to every session in this repo, so they hold for your own sessions there too.
 
 These rules keep honest agents from making mistakes. They are not a wall. All agents run as your user on your computer, so one that set out to break the rules could read another agent's key or yours. If you need a wall, run the whole team in a container or on a separate machine.
 
@@ -170,6 +171,10 @@ To change what agents are told, copy a page from `playbook/` to `.team/playbook/
 - `team connect` gives the team a key that can start, message and archive threads in your T3. It lasts 30 days, is shared by all your projects on this computer, and is kept in `~/.agent-team/t3-access.json`, which only your user can read. Delete that file to end it here.
 - If the repo has a remote and T3 is set to start new worktrees from it, T3 contacts the remote each time an agent starts, and the start fails when it cannot be reached. The agents still begin at your local commits.
 - Checkers read the session files that Claude Code writes on this computer. With an engine that does not run Claude Code here, the team works without them.
+
+## The office
+
+It is one small program for all teams on this computer, apart from the ones that run the teams. It reads what each team keeps in `~/.agent-team/projects`, and hands what you click to that team's own program. Nothing is loaded from the internet. Its two fonts, Bricolage Grotesque and IBM Plex Mono, are in `src/office/fonts` with their licences.
 
 ## Tests
 
