@@ -69,7 +69,15 @@ export default function t3(ctx: Context): Engine {
     /** T3 tells the person's phone about every turn that ends, unless the thread is snoozed at that moment. The snooze has to
      *  last until T3 has seen the end. After that the thread is back in the list by itself. */
     async hush(id) { await tools.call("t3_thread_organize", { threadId: id, action: "snooze", snoozedUntil: new Date(Date.now() + 30_000).toISOString() }); },
-    connect: tools.page,
+    /** Claude Code loads a repo's rules only when it starts inside that repo, so the repo has to be a project of its own in T3. */
+    prepare: (repo) => new Promise((ok) => {
+      execFile(bin, ["project", "add", repo], { timeout: 30_000 }, (e, _out, err) =>
+        ok(!e ? "Added this repo to T3 Code as a project." : /already exists/i.test(err) ? undefined
+          : `T3 Code could not add this repo as a project, and agents cannot start without that. Run \`t3 project add .\` here, or add the folder in T3 Code. It said: ${(err.trim() || e.message).split("\n")[0].slice(0, 300)}`));
+    }),
+    async connect(back) {
+      return `Open this page and approve it. Choose at least "auto" when it asks what the team may do:\n${await tools.page(back)}\n\nIf it asks for a sign-in code, this makes one. It works once, and only for reading and running threads:\n  t3 auth pairing create --scope orchestration:read --scope orchestration:operate --ttl 10m`;
+    },
     async connected(answer) { await tools.answered(answer); return "The team can now keep its agents out of your list of threads in T3 Code. You can close this page."; },
     advice: () => (tools.ready() ? undefined : "T3 Code shows every agent in your list of threads. `team connect` lets the team keep only coordinators there."),
     async link(id) { return (await show(id)).link; },

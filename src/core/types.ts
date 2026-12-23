@@ -46,9 +46,11 @@ export interface Engine {
   tidy?(session: string, over: boolean): Promise<boolean>;
   /** Optional: this session's turn is about to end, and the person does not need to hear about it. */
   hush?(session: string): Promise<void>;
-  /** Optional: a page where the person gives this program more access to the engine. It leads back to `back`, with an answer for `connected`. */
+  /** Optional: tells the person which page to open to give this program more access to the engine. The page leads back to `back`, with an answer for `connected`. */
   connect?(back: string): Promise<string>;
   connected?(answer: URLSearchParams): Promise<string>;
+  /** Optional: what the engine needs before it can start agents in this repo. Runs at every start, and says what the person should know. */
+  prepare?(repo: string): Promise<string | undefined>;
   /** Optional: something the person can do to make this work better. */
   advice?(): string | undefined;
   /** Optional: an engine without it is stopped by never waking the agent again. */

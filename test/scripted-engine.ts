@@ -69,5 +69,6 @@ export default function scripted(ctx: Context): Engine {
     },
     async status(id) { return all[id].status; },
     async link(id) { return `scripted://${id}`; },
+    async prepare(repo) { return `the engine knows ${repo} now`; },
   };
 }

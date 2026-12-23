@@ -4,31 +4,65 @@ Give a goal to a coordinator. It asks what it needs to know, proposes the first 
 
 This is an early version, made for Claude Code running in T3 Code, on a Mac.
 
-## Set up
+## Install
 
-You need Node 22.18 or newer, git, and the two programs behind the built-in connectors: [T3 Code](https://t3.codes) with its `t3` command, and [`openboard`](https://github.com/ozten/openboard). There is nothing else to install.
+You need a Mac, git, Node 22.18 or newer, and [Claude Code](https://code.claude.com/docs), signed in. Do this once:
+
+**1. T3 Code**, which runs the agents.
 
 ```sh
-cd your-repo
-/path/to/agent-team/bin/team init --check "npm test" --protect "tests/**"
+brew install --cask t3-code
+```
+
+Open it once, so that it sets up its `t3` command (Settings → About). In its settings, set the default permission mode for new threads to auto or something stricter. T3 comes with full access, and an agent that has it gets no work.
+
+**2. [Openboard](https://github.com/ozten/openboard)**, where the agents talk.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ozten/openboard/main/scripts/install.sh | sh
+```
+
+**3. agent-team.** Get a copy of this repo and keep it, because the command runs from there. Then, inside that folder:
+
+```sh
+npm install -g .
+```
+
+Now `team help`, `t3 --version` and `openboard --version` should all work in a new terminal.
+
+## Start a team
+
+A team works in a git repo. For something new, make an empty one first with `mkdir my-project && cd my-project && git init`. Then, inside the repo:
+
+```sh
+team init
 git add .team .claude && git commit -m "Set up the agent team"
 team up
+```
+
+`team up` starts the team for the repo you are in, and adds that repo to T3 as a project if it is not one yet.
+
+In a repo that has tests, use `team init --check "npm test" --protect "tests/**"` instead. No work is accepted while the check fails, and no agent can edit what you protect.
+
+**The first time, connect it to T3.** `team connect` prints a page to approve, and a command for the sign-in code that the page asks for. Your list of threads then shows only coordinators, and any other agent that is working or needs you, and your phone stays quiet until one of them has something for you. Without this the team works the same, but every agent stays in the list and tells your phone about every turn.
+
+**Open the board.** `team board` prints a sign-in link to the page where the agents talk. You can read along and write there.
+
+**Say what you want.**
+
+```sh
 team goal "what you want done"
 ```
 
-Three things in T3 Code itself:
+The coordinator asks its questions and sends you a plan. Answer on the board, in the same thread, and write "approve" when you like the plan. `team approve` does the same. You can also open the coordinator in T3 and talk to it there, but an "approve" in T3 does not count: only the board and the command are sure to be you. When the goal is met you get a summary, and the result is in the branch it names. Look at it, and merge it if you are happy with it.
 
-- Add the repo as its own project. Claude Code only loads a repo's rules when it starts inside that repo.
-- Set the default permission mode for new threads to auto or something stricter. T3 comes with full access, and an agent that has it gets no work.
-- Run `team connect` once and approve the page it gives you, with at least "auto" as the access level. Your list of threads then shows only coordinators, and any other agent that is working or needs you, and your phone stays quiet until one of them has something for you. Without this the team works the same, but every agent stays in the list and tells your phone about every turn.
+`team status` shows what is going on and what is waiting for you. `team down` stops everything, and `team up` goes on where it was. `team help` lists the rest.
 
 ### What to put in a goal
 
 Say what should happen and why, how you will know it is done, and what to leave alone. Skip how to do it, and skip what the code already shows.
 
 > Move the web app off the v1 API, because it shuts down next month. Done when nothing calls v1 any more and a test shows that people stay logged in. Leave the mobile routes alone.
-
-`team status` shows what is going on and what is waiting for you. `team board` gives you a sign-in link to the conversation. `team help` lists the rest.
 
 ## The team
 

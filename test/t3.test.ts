@@ -13,6 +13,8 @@ function fakeT3(options: object = {}) {
   writeFileSync(bin, `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> "${dir}/calls"; done\nif [ "$2" = start ]; then echo '{"threadId":"th1","thread":{"threadId":"th1"}}'; else cat "${dir}/thread.json"; fi\n`);
   chmodSync(bin, 0o755);
   return { engine: t3({ project: "demo", repo: "/repo", dir, shared: dir, options: { bin, ...options } }), calls: () => readFileSync(join(dir, "calls"), "utf8"),
+    /** From now on the command fails, and says this. */
+    fails: (text: string) => writeFileSync(bin, `#!/bin/sh\necho "${text}" >&2; exit 1\n`),
     set: (f: object) => writeFileSync(join(dir, "thread.json"), JSON.stringify({ thread: { ...thread, ...f }, messages: [], error: null })) };
 }
 test("a T3 thread's status is read as busy, idle, waiting for you or failed", async () => {
@@ -37,6 +39,11 @@ test("after a message is sent the thread counts as busy until T3 shows the new r
 test("a T3 thread starts in its own worktree and branch", async () => {
   const x = fakeT3(); assert.equal(await x.engine.start({ agent: "engineer-1", role: "engineer", repo: "/repo", branch: "team/engineer-1", base: "main", message: "hi" }), "th1");
   assert.match(x.calls(), /thread\nstart\n[\s\S]*--worktree\nmain\n--branch\nteam\/engineer-1\n[\s\S]*\/repo\nhi\n$/); assert.doesNotMatch(x.calls(), /--model/);
+});
+test("the repo becomes a project in T3 when it is not one yet, and a problem with that is only told", async () => {
+  const x = fakeT3(); assert.match((await x.engine.prepare!("/my repo"))!, /added[\s\S]*T3 Code/i); assert.equal(x.calls(), "project\nadd\n/my repo\n");
+  x.fails("[11:02:32.417] ERROR (#2): ProjectAlreadyExistsError: An active project already exists for '/my repo'."); assert.equal(await x.engine.prepare!("/my repo"), undefined);
+  x.fails("the server is gone"); assert.match((await x.engine.prepare!("/my repo"))!, /could not[\s\S]*t3 project add[\s\S]*the server is gone/);
 });
 test("each role can run on a model of its own", async () => {
   const a = { agent: "a", repo: "/repo", branch: "b", base: "main", message: "hi" }, x = fakeT3({ model: "big", models: { checker: "small" } });

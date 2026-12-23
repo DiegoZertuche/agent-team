@@ -8,6 +8,8 @@ import { join } from "node:path";
 import t3 from "../src/connectors/engine/t3.ts";
 
 const BACK = "http://127.0.0.1:5555/connected";
+/** The address in what the person is told to do. */
+const pageIn = (told: string) => new URL(told.match(/^http\S+$/m)![0]);
 /** A stand-in for T3 Code's server. Addresses, fields and errors are those of T3 Code 0.1.16; the person's approval is `approve`. */
 async function fakeServer() {
   const calls: { name: string; args: any }[] = [], codes = new Map<string, any>(); const x = { archived: false, valid: true, sessions: 0, refuse: "" };
@@ -38,7 +40,7 @@ async function fakeServer() {
   const thread = (f = {}) => writeFileSync(join(dir, "thread.json"), JSON.stringify({ thread: { threadId: "th1", status: "completed", activeRunId: null, runtimeMode: "auto", runCount: 1, pendingRequestCount: 0, archived: false, ...f } })); thread();
   const make = (options = {}) => t3({ project: "demo", repo: "/repo", dir, shared: dir, options: { bin, url: origin, ...options } });
   /** What the person does on T3's page: say yes, which sends the browser back with a code. */
-  const approve = (page: string) => { const q = new URL(page).searchParams, code = `code${codes.size + 1}`; codes.set(code, Object.fromEntries(q)); return new URLSearchParams({ code, state: q.get("state")!, iss: origin }); };
+  const approve = (told: string) => { const q = pageIn(told).searchParams, code = `code${codes.size + 1}`; codes.set(code, Object.fromEntries(q)); return new URLSearchParams({ code, state: q.get("state")!, iss: origin }); };
   const connected = async (options = {}) => { const e = make(options); await e.connected!(approve(await e.connect!(BACK))); return e; };
   return { x, calls, make, approve, connected, dir, origin, thread, cli: () => (existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8") : ""), file: join(dir, "t3-access.json"), stop: () => server.close() };
 }
@@ -49,16 +51,20 @@ test("without the person's approval T3 is used as before, and the person hears w
   assert.match(e.advice!()!, /team connect/); s.stop();
 });
 test("the person approves on T3's own page, and the key is kept for this user only", async () => {
-  const s = await fakeServer(), e = s.make(), page = await e.connect!(BACK), q = new URL(page).searchParams;
+  const s = await fakeServer(), e = s.make(), page = pageIn(await e.connect!(BACK)).href, q = new URL(page).searchParams;
   assert.ok(page.startsWith(`${s.origin}/oauth/mcp/authorize?`)); assert.deepEqual([q.get("response_type"), q.get("redirect_uri"), q.get("code_challenge_method"), q.get("resource")], ["code", BACK, "S256", `${s.origin}/mcp`]);
   const yes = s.approve(page); assert.match(await e.connected!(yes), /can now/); await assert.rejects(e.connected!(yes), /team connect/); assert.equal(statSync(s.file).mode & 0o077, 0); assert.equal(e.advice!(), undefined);
   assert.equal(await s.make().tidy!("th1", false), true); // a later start of the program, or another project, needs no new approval
   writeFileSync(s.file, JSON.stringify({ ...JSON.parse(readFileSync(s.file, "utf8")), until: Date.now() - 1 })); assert.match(s.make().advice!()!, /team connect/); assert.equal(await s.make().tidy!("th1", false), false); assert.equal(s.calls.length, 1); s.stop(); // the key has ended
 });
+test("the person hears how to get the code that T3's page asks for, and what it is worth", async () => {
+  const s = await fakeServer(), told = await s.make().connect!(BACK); s.stop();
+  assert.match(told, /at least "auto"/); assert.match(told, /^ *t3 auth pairing create --scope orchestration:read --scope orchestration:operate --ttl 10m$/m); assert.equal(pageIn(told).pathname, "/oauth/mcp/authorize");
+});
 test("an answer that this program did not ask for is refused, and so is a no", async () => {
   const s = await fakeServer(), e = s.make(); await assert.rejects(e.connected!(new URLSearchParams({ code: "x", state: "y" })), /team connect/);
   const good = s.approve(await e.connect!(BACK)); good.set("state", "forged"); await assert.rejects(e.connected!(good), /team connect/);
-  const state = new URL(await e.connect!(BACK)).searchParams.get("state")!; await assert.rejects(e.connected!(new URLSearchParams({ error: "access_denied", state })), /access_denied/); assert.equal(existsSync(s.file), false); s.stop();
+  const state = pageIn(await e.connect!(BACK)).searchParams.get("state")!; await assert.rejects(e.connected!(new URLSearchParams({ error: "access_denied", state })), /access_denied/); assert.equal(existsSync(s.file), false); s.stop();
 });
 test("a resting thread is settled, a finished one archived, and one that is needed again comes back first", async () => {
   const s = await fakeServer(), e = await s.connected(); await e.tidy!("th1", false); await e.tidy!("th1", true);

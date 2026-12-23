@@ -105,7 +105,7 @@ async function up() {
   const child = spawn(realpathSync(process.execPath), ["--no-warnings", join(import.meta.dirname, "daemon.ts"), repo], { detached: true, stdio: ["ignore", out, out], cwd: repo });
   let ended = false; child.once("exit", () => (ended = true)); child.unref();
   for (let i = 0; i < 150 && !ended; i++) {
-    if (await rpc("whoami").then(() => true, () => false)) return ["running", await rpc("advice").catch(() => "")].filter(Boolean).join("\n");
+    if (await rpc("whoami").then(() => true, () => false)) return ["running", await rpc("prepare").catch(() => "")].filter(Boolean).join("\n");
     await new Promise((r) => setTimeout(r, 200));
   }
   throw new Error(`it did not start:\n${readFileSync(log, "utf8").trim().split("\n").slice(-8).join("\n")}\n(${log})`);

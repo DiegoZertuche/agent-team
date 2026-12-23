@@ -24,7 +24,8 @@ test("a goal goes from the person to a merged, checked result", { skip: missing,
     cfg.engine = { use: join(import.meta.dirname, "scripted-engine.ts") }; cfg.tick_ms = 100; cfg.alerts = false;
     writeFileSync(join(repo, ".team/config.json"), JSON.stringify(cfg)); git("add", "-A"); git("commit", "-qm", "team");
 
-    await team("up"); assert.match(await team("goal", "add two files"), /goal set/);
+    mkdirSync(join(repo, "sub")); const up = execFileSync(TEAM, ["up"], { cwd: join(repo, "sub"), env, encoding: "utf8" }); assert.match(up, /^running$/m); assert.ok(up.includes(`the engine knows ${repo} now`), up); // from any folder in the repo
+    assert.equal(await team("up"), "already running"); assert.match(await team("goal", "add two files"), /goal set/);
     const say = await signInAsPerson(await team("board"));
     let ask: any; await until("the plan", async () => { ask = JSON.parse(await team("status", "--json")).asks[0]; return ask?.kind === "plan"; });
     assert.doesNotMatch(git("branch", "--list", "team/*"), /engineer|researcher|task/); // nobody has started on it
