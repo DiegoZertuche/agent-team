@@ -1,0 +1,139 @@
+// The two sockets. Nothing in src/core may name a product: a connector is the only
+// place that knows whether messages live in Openboard or Slack, or what runs an agent.
+
+export type Post = {
+  id: string;
+  thread: string;
+  author: string;
+  /** True only when the messages connector itself vouches that a person wrote it. */
+  person: boolean;
+  text: string;
+  mentions: string[];
+};
+
+export interface Messages {
+  /** Make sure the service is reachable and each of these agents can post under its own name. */
+  setup(agents: string[]): Promise<void>;
+  /** Post as an agent. Without a thread, starts one. */
+  post(agent: string, text: string, thread?: string): Promise<{ id: string; thread: string }>;
+  /** One thread in full, or the latest threads' first posts. */
+  read(thread?: string): Promise<Post[]>;
+  /** Posts after a bookmark, oldest first. `null` means "from now": no posts, just a bookmark. */
+  since(bookmark: string | null): Promise<{ posts: Post[]; bookmark: string }>;
+  /** A way for the person to sign in and take part. */
+  signIn?(): Promise<string>;
+  close?(): Promise<void>;
+}
+
+export type SessionStatus = {
+  state: "busy" | "idle" | "failed" | "needs-person";
+  /** The agent's own checkout, once the engine knows it. */
+  workdir?: string;
+  /** Set when the session runs with no permission checks. The core will not give it work. */
+  unsafe?: string;
+};
+
+export interface Engine {
+  start(a: { agent: string; role: Role; repo: string; branch: string; base: string; message: string }): Promise<string>;
+  /** Deliver a message. The runner only calls this when the session is idle. */
+  wake(session: string, text: string): Promise<void>;
+  status(session: string): Promise<SessionStatus>;
+  link(session: string): Promise<string>;
+  /** False when the engine can tell that a program, not the person, sent this prompt. */
+  typed?(prompt: string): boolean;
+  /** Optional: take a session out of the person's sight while its agent rests, or for good when its work is over.
+   *  False when that is not possible now, because it is busy or the person has not allowed it. */
+  tidy?(session: string, over: boolean): Promise<boolean>;
+  /** Optional: a page where the person gives this program more access to the engine. It leads back to `back`, with an answer for `connected`. */
+  connect?(back: string): Promise<string>;
+  connected?(answer: URLSearchParams): Promise<string>;
+  /** Optional: something the person can do to make this work better. */
+  advice?(): string | undefined;
+  /** Optional: an engine without it is stopped by never waking the agent again. */
+  stop?(session: string): Promise<void>;
+}
+
+/** coordinator: takes the goal from the person, briefs the others, and says when it is met.
+ *  researcher: finds things out. engineer: builds, checks its own work and brings it into the team's branch.
+ *  verifier: checks one finished piece, knowing nothing of its history, and then stops.
+ *  checker: follows one coordinator, researcher or engineer as it works, and can only send it notes. */
+export type Role = "coordinator" | "researcher" | "engineer" | "verifier" | "checker";
+export type TaskState = "ready" | "working" | "blocked" | "review" | "done" | "canceled";
+
+/** The record of one brief: what someone asked for, who has it, and how it went. */
+export type Task = {
+  id: number;
+  title: string;
+  body: string;
+  state: TaskState;
+  /** The kind of agent it is for. */
+  role: Role;
+  /** Who wrote the brief. Questions, blockers and the result go back to them. */
+  created_by: string;
+  /** Set when it has to be one particular agent, such as whoever has to fix its own work. */
+  assignee: string | null;
+  /** The verifier that has it, or "you" when the person checks it. */
+  reviewer: string | null;
+  holder: string | null;
+  /** True when someone else checks it before it counts as done, because whoever wrote the brief or did the work asked for that. */
+  verify: boolean;
+  needs: number[];
+  /** Paths this task may change. When two tasks share one, both agents are told. */
+  files: string[];
+  evidence: string;
+  note: string;
+  commit_id: string;
+  /** Where the team's branch was when this was handed in, so that base to commit_id is the whole change. For a verifier, the commit to look at. */
+  base: string;
+  /** The branch it is worked on in. */
+  branch: string;
+  /** The commit that a verifier or the person passed, and what they said. */
+  passed: string;
+  verdict: string;
+  /** The commit that last failed, so the verifier can look at what changed since. */
+  sent_back: string;
+  attempts: number;
+};
+
+export type Agent = {
+  name: string;
+  role: Role;
+  /** For a checker: the agent it follows. */
+  watches: string | null;
+  session: string | null;
+  workdir: string | null;
+  /** new: no session yet. checking: started, guardrails not proven. active: may work. */
+  state: "new" | "checking" | "active" | "unguarded" | "failed" | "stopped";
+};
+
+export type Limits = {
+  /** Agents at one time, counting checkers and verifiers. */
+  max_agents: number;
+  /** Open briefs a researcher or engineer may have written. The coordinator has no cap. */
+  open_briefs_per_agent: number;
+  /** Agent posts in one thread since a person last posted there. */
+  replies_without_you: number;
+  /** How long a thread that reached this rests. What is said in it meanwhile arrives afterwards. */
+  thread_rest_hours: number;
+  wakes_per_hour: number;
+  /** Hours the team may run on one goal before it pauses and asks. */
+  hours_per_goal: number;
+  /** Failed checks before whoever wrote the brief has to decide. */
+  review_attempts: number;
+  /** Steps an agent takes before its checker looks again. It also looks whenever the agent stops. */
+  steps_per_look: number;
+  /** Notes in the team's memory. Every new agent reads all of them. */
+  memory_notes: number;
+};
+
+export const DEFAULT_LIMITS: Limits = {
+  max_agents: 10,
+  open_briefs_per_agent: 5,
+  replies_without_you: 50,
+  thread_rest_hours: 1,
+  wakes_per_hour: 40,
+  hours_per_goal: 24,
+  review_attempts: 3,
+  steps_per_look: 5,
+  memory_notes: 40,
+};

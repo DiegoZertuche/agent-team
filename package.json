@@ -1,0 +1,10 @@
+{
+  "name": "agent-team",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Run a team of coding agents: one core, with sockets for messages and the agent engine.",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "bin": { "team": "bin/team" },
+  "scripts": { "test": "node --no-warnings --test test/*.test.ts" }
+}

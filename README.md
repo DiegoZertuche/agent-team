@@ -1,0 +1,140 @@
+# agent-team
+
+Give a goal to a coordinator. It asks what it needs to know, proposes the first pieces of work, and waits for your yes. Then researchers, engineers and verifiers work on your repo at the same time, each in its own copy, and you get one finished branch. You can talk to any of them at any moment.
+
+This is an early version, made for Claude Code running in T3 Code, on a Mac.
+
+## Set up
+
+You need Node 22.18 or newer, git, and the two programs behind the built-in connectors: [T3 Code](https://t3.codes) with its `t3` command, and [`openboard`](https://github.com/ozten/openboard). There is nothing else to install.
+
+```sh
+cd your-repo
+/path/to/agent-team/bin/team init --check "npm test" --protect "tests/**"
+git add .team .claude && git commit -m "Set up the agent team"
+team up
+team goal "what you want done"
+```
+
+Three things in T3 Code itself:
+
+- Add the repo as its own project. Claude Code only loads a repo's rules when it starts inside that repo.
+- Set the default permission mode for new threads to auto or something stricter. T3 comes with full access, and an agent that has it gets no work.
+- Run `team connect` once and approve the page it gives you, with at least "auto" as the access level. Your list of threads then shows only coordinators, and any other agent that is working or needs you. Without this the team works the same, but every agent stays in the list.
+
+### What to put in a goal
+
+Say what should happen and why, how you will know it is done, and what to leave alone. Skip how to do it, and skip what the code already shows.
+
+> Move the web app off the v1 API, because it shuts down next month. Done when nothing calls v1 any more and a test shows that people stay logged in. Leave the mobile routes alone.
+
+`team status` shows what is going on and what is waiting for you. `team board` gives you a sign-in link to the conversation. `team help` lists the rest.
+
+## The team
+
+| Role | What it does |
+| --- | --- |
+| **Coordinator** | Takes the goal from you, briefs the others, checks that the goal is met and tells you. It merges nothing itself. The only one that comes to you. |
+| **Researcher** | Finds things out: how something works, why it breaks, which way is best. |
+| **Engineer** | Builds, checks its own work, and brings it into the team's branch. |
+| **Verifier** | Checks one finished piece of work when someone asks for that, and then leaves. It is always a new one, so it has seen none of the history. |
+| **Checker** | Follows one coordinator, researcher or engineer while it works, reads what it thinks and does, and sends it a note when something looks wrong. It cannot stop anyone. |
+
+The team is not a fixed size. The runner starts an agent when there is a brief that nobody is free to take.
+
+### Where this comes from
+
+The roles, and work that moves by brief, follow what has been published about the agent teams that Anthropic uses for its own work, mostly in [METR's alignment assessment](https://metr.org/blog/2026-12-22-anthropic-alignment-assessment/) and [control assessment](https://metr.org/anthropic-control-assessment-dec-2026.pdf). This project has no connection to Anthropic, and much of how those teams work is not public.
+
+These parts are choices of this project: you approve the first briefs, work is refused until it has what others finished before it, how the shared memory works, and all of the limits below.
+
+## How it works
+
+```
+ you ── coordinator ── researchers, engineers ── verifiers
+             └──────────────┴── a checker for each
+
+        every agent uses one command: `team`
+                        │
+   ┌────────────────────┴─────────────────────┐
+   │ core: team, briefs, rules, limits, log   │
+   │ runner: decides who wakes, and when      │
+   └────┬────────────────────────────────┬────┘
+     Messages                          Engine
+     openboard                         t3
+     (next: slack)                     (next: claude)
+```
+
+- **A brief starts a job.** It says what is needed, why, how anyone can tell it is finished, and which files may change. How to do it is up to whoever gets it. The coordinator, researchers and engineers can all write one, and the result goes back to whoever wrote it.
+- **The board is for talk while the work goes on**: questions, findings, decisions. You can read all of it and join in. The core keeps the list of work itself, so an agent that dies gives its work back.
+- **Agents share the code the way colleagues do.** Each brief gets its own branch. Its engineer brings the finished work into one branch for the goal, `team/result`. Nothing is locked: two agents can change the same file at the same time.
+- **They know what the others are doing.** Every brief lists who is at work, on what and in which files. When two share a file, the program tells both right away, and they agree on the board who changes what. A file that a brief does not list has to be added first, so that others hear about it.
+- **Whoever is second takes in the first one's work.** `team done` refuses work that lacks something already in the team's branch. Its author merges that, settles any conflict and runs the check again. So the check has passed on every version of the branch.
+- **All work is checked twice, and more when an agent thinks it is worth it.** The engineer checks it, and `team done` runs your project's check and refuses the work if that fails. Whoever wrote the brief or did the work can have a new verifier look at that exact commit before it goes in. The final report lists who checked each piece and which files were added to a brief later, so you can see what only its author has looked at.
+- **The team remembers.** Agents write down facts and decisions that would otherwise have to be found out again, and every new agent reads them. The notes reach you in `.team/memory.md` on the finished branch, and the report lists what was added and what was taken out, with the reason. Edit the file by hand if you like: your version wins at the next goal. A note is never permission for anything.
+- **Messages arrive while an agent works.** A mention, an answer or a result reaches it at its next step, and so does anything you say. One that has nothing to do ends its turn, and the runner wakes it.
+- **Everyone at work sees what is new on the board.** The first line of each new post reaches the coordinator, researchers and engineers at their next step. Nobody is woken for it. Verifiers do not get these lines, so that they judge the work with fresh eyes. `team search` finds anything that was ever said.
+- **A long job keeps its instructions.** When an agent's context is full, Claude Code replaces the older part with a summary. Right after that, the agent gets its full instructions again, with its task, the team's notes and what you told it since the goal was set.
+- **You can approve the tests first.** The coordinator can make the first brief a few tests that show whether the goal is met, and ask you to read them. Once you approve them, no agent can change them.
+- **You can talk to any agent.** Use `team tell engineer-1 "…"` or a post that mentions it. It cannot hand work in before it has heard you.
+- **Your word is yours.** Only you can set a goal, approve a plan, or lift a denied action. A post counts as yours only if the message service says a person wrote it.
+- **You hear when it is your turn.** A notification on your Mac says when a plan or a question waits for you and when the goal is met. Set `"alerts": false` in `.team/config.json` to turn that off.
+- **Your branch is left alone.** Each goal starts from what you have at that moment and ends in its own branch: `team/result`, then `team/result-2`, and so on. You merge it when you are happy with it. Merge one goal's result before you set a goal that builds on it.
+
+## Limits
+
+Set them in `.team/config.json` under `limits`.
+
+| Limit | Default | What it does |
+| --- | --- | --- |
+| `max_agents` | 10 | how many agents are here at one time, checkers and verifiers included. At least 5. Briefs wait when it is full |
+| `open_briefs_per_agent` | 5 | how many briefs a researcher or engineer can have open. The coordinator has no cap |
+| `replies_without_you` | 50 | after this many posts in a thread, it rests, and you are told. What agents say in it reaches the others later, or as soon as you post there |
+| `thread_rest_hours` | 1 | how long such a thread rests |
+| `wakes_per_hour` | 40 | the agent then rests, and you are told. A checker rests without telling you |
+| `hours_per_goal` | 24 | the team then pauses and asks you |
+| `review_attempts` | 3 | after this many failed checks, whoever wrote the brief decides |
+| `steps_per_look` | 5 | how many steps an agent takes before its checker looks again |
+| `memory_notes` | 40 | how many notes the team keeps. Every new agent reads all of them |
+
+**What it costs.** Each checker is a session of its own that reads most of what its agent does, and each check is a new session. To spend less, put those roles on a smaller model (see below), raise `steps_per_look`, or lower `max_agents`.
+
+`team pause` stops all waking at once. An agent in the middle of a turn finishes it, because T3 has no way to stop a thread from the command line. You can stop it in T3.
+
+## Guardrails, and what they are not
+
+`team init` adds deny rules and hooks to `.claude/settings.json`. No agent gets work until its session has shown that those hooks run, and an agent running with full access gets no work at all. Every action is logged (`team log`). The rules also block commands that cannot be undone, such as `git reset --hard`, and anything that leaves the repo, such as `git push`. Claude Code applies them to every session in this repo, so they hold for your own sessions there too.
+
+These rules keep honest agents from making mistakes. They are not a wall. All agents run as your user on your computer, so one that set out to break the rules could read another agent's key or yours. If you need a wall, run the whole team in a container or on a separate machine.
+
+## Change the parts
+
+`.team/config.json` picks the connectors:
+
+```json
+{
+  "messages": { "use": "openboard" },
+  "engine": { "use": "t3", "model": "claude-opus-5-6", "models": { "checker": "claude-sonnet-5-6" } }
+}
+```
+
+`model` is for everyone, and `models` sets it for one role.
+
+`use` can also be a path to your own file. It exports one function that returns a `Messages` or an `Engine`, both described in `src/core/types.ts`. Four functions make a message service, and four make an engine. The fakes in `src/connectors` are the shortest examples.
+
+Run `team up` in your own terminal. If you start it from inside an agent's session, it stops when that session does. Nothing is lost if that happens: run it again.
+
+To change what agents are told, copy a page from `playbook/` to `.team/playbook/` in your repo and edit it there.
+
+`"start": "manual"` lets you start the sessions yourself and hand them over with `team adopt`. Agents join all through a run, so expect to do that often. `team status` shows who needs one.
+
+## Good to know
+
+- After `team connect`, an agent that rests is marked as settled in T3, and one whose work is over is archived. It comes back by itself when it is needed. The team never deletes a thread, a worktree or a branch, so do that yourself when you are done. Its branches all start with `team/`.
+- `team connect` gives the team a key that can start, message and archive threads in your T3. It lasts 30 days, is shared by all your projects on this computer, and is kept in `~/.agent-team/t3-access.json`, which only your user can read. Delete that file to end it here.
+- If the repo has a remote and T3 is set to start new worktrees from it, T3 contacts the remote each time an agent starts, and the start fails when it cannot be reached. The agents still begin at your local commits.
+- Checkers read the session files that Claude Code writes on this computer. With an engine that does not run Claude Code here, the team works without them.
+
+## Tests
+
+`npm test`. The end-to-end test runs the real command, board, worktrees and hooks with scripted agents. It is skipped if `openboard` is not installed.

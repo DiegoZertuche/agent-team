@@ -1,0 +1,39 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { DEFAULT_LIMITS, type Limits } from "./core/types.ts";
+
+export const git = (dir: string, ...a: string[]) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 32 << 20 });
+export const home = () => process.env.AGENT_TEAM_HOME || join(homedir(), ".agent-team");
+
+export type Config = {
+  messages: Record<string, any>; engine: Record<string, any>; limits: Limits;
+  /** The command that decides whether work is good, for example `./check.sh` or `npm test`. */
+  check: string;
+  /** auto: the engine starts sessions. manual: you start them and run `team adopt`. */
+  start: "auto" | "manual";
+  /** A notification on this Mac when something waits for you, or when the goal is met. */
+  alerts: boolean;
+  tick_ms: number;
+};
+
+/** The project a folder belongs to, also from inside an agent's worktree. All its state lives outside the repo. */
+export function project(cwd: string) {
+  let common: string;
+  try { common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir").trim(); }
+  catch { throw new Error("this is not a git repository. The team needs one, because every agent works in its own copy"); }
+  const repo = realpathSync(dirname(common));
+  const name = basename(repo).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project";
+  return { repo, name, dir: join(home(), "projects", `${name}-${createHash("sha256").update(repo).digest("hex").slice(0, 8)}`) };
+}
+export function config(repo: string): Config {
+  const file = join(repo, ".team/config.json");
+  if (!existsSync(file)) throw new Error("this repo has no team yet. Run `team init` first");
+  const c = JSON.parse(readFileSync(file, "utf8"));
+  for (const k of Object.keys(c.limits ?? {})) if (!(k in DEFAULT_LIMITS)) throw new Error(`.team/config.json: there is no limit called "${k}"`);
+  const limits = { ...DEFAULT_LIMITS, ...c.limits };
+  if (limits.max_agents < 5) throw new Error(".team/config.json: max_agents must be at least 5: the coordinator, someone who does the work, a checker for each of them, and a verifier");
+  return { check: "", start: "auto", alerts: true, tick_ms: 3000, ...c, limits };
+}
