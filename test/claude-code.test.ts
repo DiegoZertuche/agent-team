@@ -8,6 +8,7 @@ test("guardrails are added to a repo's settings without losing what is there, an
   assert.equal(one.model, "x"); assert.deepEqual(one.permissions.allow, ["Bash(ls:*)"]); assert.equal(one.hooks.Stop[0].hooks[0].command, "mine");
   for (const r of ["Edit(/a)", "Edit(/tests/**)", "Edit(/.claude/**)", "Edit(/.team/**)", "Bash(git push:*)", "mcp__t3-code", "Bash(t3:*)", "Bash(openboard:*)", "Read(~/.agent-team/**)", "Edit(~/.agent-team/**)", "Bash(git * --hard*)", "Bash(git clean *)", "Read(/.env)"]) assert.ok(one.permissions.deny.includes(r), r);
   for (const h of ["SessionStart", "PreToolUse", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure"]) assert.match(one.hooks[h][0].hooks[0].command, /team" hook/);
+  assert.match(one.hooks.Stop[1].hooks[0].command, /team" hook/); assert.equal(one.hooks.Stop.length, 2);
   assert.deepEqual(withGuardrails(one, ["tests/**"]), one);
 });
 test("a Claude Code hook is translated to what the core understands", () => {

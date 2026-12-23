@@ -10,7 +10,7 @@ const DENY = [
   "mcp__t3-code", "Bash(t3:*)", "Bash(openboard:*)", "Bash(obd:*)",
 ];
 const HOOK = `[ -x "$HOME/.agent-team/bin/team" ] && "$HOME/.agent-team/bin/team" hook || true`;
-const EVENTS = ["SessionStart", "PreToolUse", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure"];
+const EVENTS = ["SessionStart", "PreToolUse", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Stop"];
 
 /** Add the team's rules and hooks to a repo's `.claude/settings.json`, keeping what is already there. */
 export function withGuardrails(settings: any, protect: string[]): any {

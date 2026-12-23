@@ -11,6 +11,8 @@ export class FakeEngine implements Engine {
   /** Says no until a test switches it on, like an engine that the person has not approved yet. */
   tidies = false;
   async tidy(id: string, over: boolean) { const { agent, status } = this.sessions.get(id)!, can = this.tidies && status.state === "idle"; if (can) this.tidied.push(`${agent} ${over ? "over" : "resting"}`); return can; }
+  hushed: string[] = [];
+  hush?: (id: string) => Promise<void> = async (id) => { this.hushed.push(this.sessions.get(id)!.agent); };
   async start(a: { agent: string; role?: Role; base?: string; branch: string; message: string }) {
     const id = `s-${a.agent}-${this.sessions.size + 1}`;
     this.sessions.set(id, { agent: a.agent, role: a.role, base: a.base, branch: a.branch, inbox: [], status: { state: "idle", workdir: this.workdir(a.agent) } });

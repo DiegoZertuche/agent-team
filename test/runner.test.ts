@@ -79,7 +79,9 @@ test("an agent stops being woken at its hourly limit, and the person is told onc
   const x = await running({ wakes_per_hour: 3 });
   for (let i = 0; i < 5; i++) { await x.t.post(e2, `@engineer-1 n${i}`); await x.runner.tick(); }
   assert.equal(boxes(x, "engineer-1").length, 1 + 3);
-  assert.equal(x.t.openAsks().filter((q) => /limit/.test(q.text)).length, 1);
+  const told = () => x.store.all("select * from asks where kind='limit'").length; assert.equal(told(), 1);
+  x.store.run("update log set at=at-3700000 where kind='wake'"); for (let i = 0; i < 5; i++) { await x.t.post(e2, `@engineer-1 m${i}`); await x.runner.tick(); }
+  assert.equal(boxes(x, "engineer-1").length, 1 + 3 + 3); assert.equal(told(), 2); // the hour passed, and then it reached the limit again
 });
 test("the team pauses itself when the goal runs past its hours", async () => {
   const x = await running({ hours_per_goal: 1 }); x.store.set("started", String(Date.now() - 2 * 3600_000));

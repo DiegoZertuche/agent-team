@@ -66,6 +66,9 @@ export default function t3(ctx: Context): Engine {
       if (!tools.ready() || (await this.status(id)).state !== "idle") return false;
       return !!(await organize(id, over ? "archive" : "settle"));
     },
+    /** T3 tells the person's phone about every turn that ends, unless the thread is snoozed at that moment. The snooze has to
+     *  last until T3 has seen the end. After that the thread is back in the list by itself. */
+    async hush(id) { await tools.call("t3_thread_organize", { threadId: id, action: "snooze", snoozedUntil: new Date(Date.now() + 30_000).toISOString() }); },
     connect: tools.page,
     async connected(answer) { await tools.answered(answer); return "The team can now keep its agents out of your list of threads in T3 Code. You can close this page."; },
     advice: () => (tools.ready() ? undefined : "T3 Code shows every agent in your list of threads. `team connect` lets the team keep only coordinators there."),

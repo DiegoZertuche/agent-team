@@ -142,7 +142,8 @@ export class Runner {
       }
       return;
     }
-    s.set("capped:" + a.name, null); t.answered(a.name, list); s.set("tidy:" + a.name, null);
+    for (const k of ["capped:", "tidy:", "calls:"]) s.set(k + a.name, null);
+    t.answered(a.name, list);
     await this.engine.wake(a.session!, `${STAMP}\n${t.letter(list, "\n\n---\n\n")}`);
     const now = Date.now();
     for (const w of list) s.run("update wakes set delivered=? where id=?", now, w.id);
@@ -203,14 +204,20 @@ export class Runner {
   async hook(ev: { event: string; cwd: string; tool?: string; input?: string; prompt?: string; inner?: boolean; transcript?: string; forgot?: boolean }): Promise<string> {
     const s = this.team.store, cwd = real(ev.cwd);
     if (ev.event === "SessionStart") s.run("insert or replace into guards values(?,?)", cwd, Date.now());
-    const a = s.agents().find((x) => x.workdir && (cwd === x.workdir || cwd.startsWith(x.workdir + "/")));
+    const find = () => s.agents().find((x) => x.workdir && (cwd === x.workdir || cwd.startsWith(x.workdir + "/")));
+    let a = find();
+    if (!a && ev.event === "Stop") { // the turn that sets an agent up can be over before anyone asked where it works
+      for (const n of s.agents().filter((x) => x.session && !x.workdir)) await this.guard("folder " + n.name, async () => { const w = (await this.engine.status(n.session!)).workdir; if (w) this.setAgent(n, { workdir: real(w) }); });
+      a = find();
+    }
     if (!a) return "";
+    if (ev.event === "Stop" && !ev.inner && !s.get("calls:" + a.name)) await this.guard("hush " + a.name, async () => this.engine.hush?.(a.session!));
     if (ev.transcript && !ev.inner) s.set("transcript:" + a.name, ev.transcript);
     if (ev.forgot && a.state === "active" && !ev.inner) return this.team.again(a, this.opts.briefing(a));
     if (ev.event.startsWith("PostToolUse")) return a.state === "active" && !ev.inner ? this.team.notes(a) : "";
     if (ev.event === "PreToolUse") s.log(a.name, "action", { tool: ev.tool, input: ev.input });
     if (ev.event === "UserPromptSubmit" && ev.prompt && !ev.prompt.includes(STAMP) && this.engine.typed?.(ev.prompt) !== false && a.state === "active") {
-      s.log("you", "direct", { to: a.name, text: ev.prompt });
+      s.log("you", "direct", { to: a.name, text: ev.prompt }); this.team.calls(a.name);
       await this.team.say("runner", `your person told ${a.name} directly: ${ev.prompt}`, [a.name]);
     }
     return "";

@@ -44,6 +44,8 @@ export interface Engine {
   /** Optional: take a session out of the person's sight while its agent rests, or for good when its work is over.
    *  False when that is not possible now, because it is busy or the person has not allowed it. */
   tidy?(session: string, over: boolean): Promise<boolean>;
+  /** Optional: this session's turn is about to end, and the person does not need to hear about it. */
+  hush?(session: string): Promise<void>;
   /** Optional: a page where the person gives this program more access to the engine. It leads back to `back`, with an answer for `connected`. */
   connect?(back: string): Promise<string>;
   connected?(answer: URLSearchParams): Promise<string>;

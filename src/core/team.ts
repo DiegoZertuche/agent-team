@@ -133,7 +133,12 @@ export class Team {
   }
 
   /** What an agent just heard ends its wait for an answer, when someone was talking to it. */
-  answered(agent: string, heard: Record<string, any>[]) { if (heard.some((w) => ["you", "talk"].includes(w.kind))) this.store.set("waiting:" + agent, null); }
+  answered(agent: string, heard: Record<string, any>[]) {
+    if (heard.some((w) => ["you", "talk"].includes(w.kind))) this.store.set("waiting:" + agent, null);
+    if (heard.some((w) => w.kind === "you")) this.calls(agent);
+  }
+  /** The person should hear when this agent's turn ends: it has something for them, or they were talking to it. Most turns are not worth their time. */
+  calls(agent: string) { this.store.set("calls:" + agent, "1"); }
   /** Only what has to be heard before work is handed in. */
   personNotes(by: Actor) { return this.notes(by, ["you"]); }
   /** The one thing a checker can do. */
@@ -194,7 +199,7 @@ export class Team {
   async askPerson(agent: string, text: string, kind: string, thread?: string) {
     const p = await this.messages.post(agent, `question: @you ${text}`, thread);
     this.store.run("insert into asks(agent,text,thread,kind,at) values(?,?,?,?,?)", agent, text, p.thread, kind, Date.now());
-    this.store.log(agent, "ask", { text, kind });
+    this.store.log(agent, "ask", { text, kind }); this.calls(agent);
     this.alert(`${agent} needs you: ${short(text, 180)}`);
   }
   openAsks() { return this.store.all("select * from asks where answer is null order by id"); }
@@ -499,8 +504,10 @@ export class Team {
     const reviewer = t.reviewer === "you" || this.able(t.reviewer) ? t.reviewer : null;
     this.set(id, by.name, "review", { state: "review", verify: 1, passed: "", evidence, commit_id: commit, base: tip, reviewer });
     await this.announce(by.name, `done: task ${id}, ${t.title}. Commit ${commit.slice(0, 10) || "none"}. Next: ${reviewer === "you" ? "your person" : "a verifier"} checks it\n\n${quote(short(evidence, 1200))}`, reviewer ? [reviewer] : []);
-    if (reviewer === "you") await this.askPerson(this.coordinator().name, `please look at task ${id}, ${t.title}. \`${seeing(this.get(id))}\` shows it. Reply "approve", or say what to change.\n\n${quote(short(evidence, 1200))}`, "review:" + id);
-    else if (reviewer) this.wake(reviewer, this.checkText(this.get(id)), "job");
+    if (reviewer === "you") {
+      await this.askPerson(this.coordinator().name, `please look at task ${id}, ${t.title}. \`${seeing(this.get(id))}\` shows it. Reply "approve", or say what to change.\n\n${quote(short(evidence, 1200))}`, "review:" + id);
+      this.calls(by.name); // the coordinator asks, but this is the turn that ends now
+    } else if (reviewer) this.wake(reviewer, this.checkText(this.get(id)), "job");
     return `task ${id} is with ${reviewer === "you" ? "your person" : reviewer ?? "a new verifier"} now. End your turn; you are woken if it comes back`;
   }
   /** It counts as done: tell whoever asked, and let its verifier go. */
@@ -711,7 +718,7 @@ export class Team {
     const noted = this.changes().map((c) => (c.why ? `- ${c.text} (${named(c.by)}: ${c.why})` : `+ ${c.text} (${named(c.by)})`));
     text = [text.trim(), `Everything is in the branch \`${this.branch()}\`. Merging it is up to you.`, this.checks(), added.length && `Files added to a brief after it was written:\n${added.join("\n")}`, noted.length && `What the team wrote down:\n${noted.join("\n")}`].filter(Boolean).join("\n\n");
     this.store.set("memory_changes", null);
-    this.store.set("goal_state", "finished"); this.store.log(by.name, "report", { text });
+    this.store.set("goal_state", "finished"); this.store.log(by.name, "report", { text }); this.calls(by.name);
     await this.messages.post(by.name, `summary: @you ${text}`);
     this.alert(`The goal is finished. ${short(headline, 180)}`);
     return "reported. The goal is finished.";

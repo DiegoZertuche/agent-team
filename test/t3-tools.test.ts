@@ -66,6 +66,11 @@ test("a resting thread is settled, a finished one archived, and one that is need
   assert.deepEqual(s.calls, [{ name: "t3_thread_organize", args: { threadId: "th1", action: "settle" } }, { name: "t3_thread_organize", args: { threadId: "th1", action: "archive" } }]);
   await e.wake("th1", "go"); assert.equal(s.calls.length, 2); s.thread({ archived: true }); await e.wake("th1", "go"); assert.deepEqual(s.calls[2].args, { threadId: "th1", action: "unarchive" }); s.stop();
 });
+test("a turn that ends while its thread is snoozed gives no notification, and the thread comes back by itself", async () => {
+  const s = await fakeServer(), e = await s.connected(), now = Date.now(); await e.hush!("th1"); const { snoozedUntil, ...args } = s.calls[0].args, left = Date.parse(snoozedUntil) - now;
+  assert.deepEqual({ name: s.calls[0].name, args }, { name: "t3_thread_organize", args: { threadId: "th1", action: "snooze" } }); assert.ok(left > 10_000 && left <= 61_000, String(left));
+  const other = s.make(); writeFileSync(s.file, "{}"); await other.hush!("th1"); assert.equal(s.calls.length, 1); s.stop(); // without the person's approval nothing happens
+});
 test("with approval, an agent starts with permission checks on and exactly at our commit", async () => {
   const s = await fakeServer(), e = await s.connected({ model: "big", models: { checker: "small" } }); assert.equal(await e.start(start), "th9"); assert.equal(s.cli(), "");
   assert.deepEqual(s.calls.at(-1), { name: "t3_thread_launch", args: { projectId: "p2", title: "demo: engineer-1", message: "hi", runtimeMode: "auto", workspaceStrategy: { type: "worktree", baseRef: "abc", branch: "team/engineer-1", startFromOrigin: false }, modelSelection: { instanceId: "claudeAgent", model: "big" } } });

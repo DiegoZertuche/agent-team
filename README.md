@@ -20,7 +20,7 @@ Three things in T3 Code itself:
 
 - Add the repo as its own project. Claude Code only loads a repo's rules when it starts inside that repo.
 - Set the default permission mode for new threads to auto or something stricter. T3 comes with full access, and an agent that has it gets no work.
-- Run `team connect` once and approve the page it gives you, with at least "auto" as the access level. Your list of threads then shows only coordinators, and any other agent that is working or needs you. Without this the team works the same, but every agent stays in the list.
+- Run `team connect` once and approve the page it gives you, with at least "auto" as the access level. Your list of threads then shows only coordinators, and any other agent that is working or needs you, and your phone stays quiet until one of them has something for you. Without this the team works the same, but every agent stays in the list and tells your phone about every turn.
 
 ### What to put in a goal
 
@@ -79,6 +79,7 @@ These parts are choices of this project: you approve the first briefs, work is r
 - **You can talk to any agent.** Use `team tell engineer-1 "…"` or a post that mentions it. It cannot hand work in before it has heard you.
 - **Your word is yours.** Only you can set a goal, approve a plan, or lift a denied action. A post counts as yours only if the message service says a person wrote it.
 - **You hear when it is your turn.** A notification on your Mac says when a plan or a question waits for you and when the goal is met. Set `"alerts": false` in `.team/config.json` to turn that off.
+- **Your phone stays quiet otherwise.** T3 tells your phone about every turn that any agent ends. After `team connect`, you only hear from an agent when it asks you something, when the goal is met, when you were talking to it, when its session needs you, or when it fails. What the team's own program asks, such as after 24 hours, shows on your Mac and on the board.
 - **Your branch is left alone.** Each goal starts from what you have at that moment and ends in its own branch: `team/result`, then `team/result-2`, and so on. You merge it when you are happy with it. Merge one goal's result before you set a goal that builds on it.
 
 ## Limits
@@ -130,6 +131,7 @@ To change what agents are told, copy a page from `playbook/` to `.team/playbook/
 
 ## Good to know
 
+- To keep your phone quiet, the team snoozes a thread for half a minute as its turn ends. A coordinator can be missing from your T3 list for that long.
 - After `team connect`, an agent that rests is marked as settled in T3, and one whose work is over is archived. It comes back by itself when it is needed. The team never deletes a thread, a worktree or a branch, so do that yourself when you are done. Its branches all start with `team/`.
 - `team connect` gives the team a key that can start, message and archive threads in your T3. It lasts 30 days, is shared by all your projects on this computer, and is kept in `~/.agent-team/t3-access.json`, which only your user can read. Delete that file to end it here.
 - If the repo has a remote and T3 is set to start new worktrees from it, T3 contacts the remote each time an agent starts, and the start fails when it cannot be reached. The agents still begin at your local commits.
