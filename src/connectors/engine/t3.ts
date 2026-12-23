@@ -17,8 +17,37 @@ export default function t3(ctx: Context): Engine {
     });
   });
   const show = async (id: string) => (await run(["show", "--messages", "1", "--json", id])).thread;
+  /** Each look at a thread starts a program, which is too much for a big team every few seconds. So T3 is asked for all threads of the repo
+   *  at once, and only a thread whose line in that list has changed is looked at. */
+  const known = new Map<string, { line?: string; thread: any }>(), lists = new Map<string, { at: number; rows: Promise<Map<string, any>> }>();
+  const list = (project: string) => {
+    const l = lists.get(project); if (l && Date.now() - l.at < 1000) return l.rows;
+    const rows = run(["list", "--project", project, "--json"]).then((l: any[]) => new Map(l.map((r) => [r.threadId, r])), () => new Map<string, any>());
+    lists.set(project, { at: Date.now(), rows });
+    return rows;
+  };
+  const look = async (id: string) => {
+    const k = known.get(id), row = k?.thread.projectId && (await list(k.thread.projectId)).get(id), line = row && JSON.stringify(row);
+    if (k && line && line === k.line) return k.thread;
+    if (k?.thread.worktreePath && row && !row.waitingForInput && ![...IDLE, ...FAILED, "interrupted"].includes(row.status)) return { ...k.thread, status: row.status, pendingRequestCount: 0, runtimeMode: row.runtimeMode }; // it is running
+    const thread = await show(id); known.set(id, { line, thread });
+    return thread;
+  };
   /** Threads just sent a message, with the run count from before, until T3 shows the new run. */
   const sent = new Map<string, { runs: number; at: number }>();
+  /** What a thread is doing, from what T3 said about it. */
+  const read = (id: string, t: any): SessionStatus => {
+    const s = sent.get(id);
+    const settling = s && t.runCount <= s.runs && Date.now() - s.at < 60_000;
+    if (s && !settling) sent.delete(id);
+    const state = t.pendingRequestCount > 0 || t.status === "interrupted" ? "needs-person"
+      : settling || t.activeRunId ? "busy"
+      : FAILED.includes(t.status) ? "failed"
+      : IDLE.includes(t.status) ? "idle" : "busy";
+    const mode = t.runtimeMode;
+    const unsafe = !mode ? "T3 did not say what its permission mode is" : /full/i.test(mode) ? "it runs with full access, so nothing it does is checked. T3's default permission mode for new threads has to be auto or stricter" : undefined;
+    return { state, workdir: t.worktreePath ?? undefined, unsafe };
+  };
   const tools = t3Tools(join(ctx.shared, "t3-access.json"), ctx.options.url);
   const organize = (threadId: string, action: string) => tools.call("t3_thread_organize", { threadId, action });
   /** T3's name for this repo. */
@@ -49,21 +78,10 @@ export default function t3(ctx: Context): Engine {
       await run(["send", "--json", id, text]);
       sent.set(id, { runs: runCount, at: Date.now() });
     },
-    async status(id): Promise<SessionStatus> {
-      const t = await show(id), s = sent.get(id);
-      const settling = s && t.runCount <= s.runs && Date.now() - s.at < 60_000;
-      if (s && !settling) sent.delete(id);
-      const state = t.pendingRequestCount > 0 || t.status === "interrupted" ? "needs-person"
-        : settling || t.activeRunId ? "busy"
-        : FAILED.includes(t.status) ? "failed"
-        : IDLE.includes(t.status) ? "idle" : "busy";
-      const mode = t.runtimeMode;
-      const unsafe = !mode ? "T3 did not say what its permission mode is" : /full/i.test(mode) ? "it runs with full access, so nothing it does is checked. T3's default permission mode for new threads has to be auto or stricter" : undefined;
-      return { state, workdir: t.worktreePath ?? undefined, unsafe };
-    },
+    status: async (id) => read(id, await look(id)),
     typed: (prompt) => !prompt.startsWith("[T3 Code:"), // T3 puts this above messages that came through its tools
     async tidy(id, over) {
-      if (!tools.ready() || (await this.status(id)).state !== "idle") return false;
+      if (!tools.ready() || read(id, await show(id)).state !== "idle") return false;
       return !!(await organize(id, over ? "archive" : "settle"));
     },
     /** T3 tells the person's phone about every turn that ends, unless the thread is snoozed at that moment. The snooze has to

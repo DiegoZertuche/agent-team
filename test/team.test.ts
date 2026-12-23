@@ -68,6 +68,34 @@ test("an agent with nothing left to do makes room when another role is needed", 
   assert.deepEqual([names(x, "researcher"), names(x, "engineer")], [[], ["engineer-1"]]);
   assert.equal(x.store.agent("researcher-1-checker")!.state, "stopped");
 });
+test("what others say on the board does not hold a place for an agent with nothing left to do", async () => {
+  const x = await running({ max_agents: 5 }, []); x.t.brief(lead, { to: "researcher", title: "why?", done: "a reason", files: [] }); x.t.dispatch();
+  await x.t.done(r1, 1, "the cache"); x.store.run("update wakes set delivered=1");
+  x.t.wake("researcher-1", "- engineer-9, thread m1: the tests leak", "post"); x.t.brief(lead, B("fix")); x.t.dispatch();
+  assert.deepEqual([names(x, "researcher"), names(x, "engineer")], [[], ["engineer-1"]]);
+});
+test("an agent with a message that will wake it keeps its place", async () => {
+  const x = await running({ max_agents: 5 }, []); x.t.brief(lead, { to: "researcher", title: "why?", done: "a reason", files: [] }); x.t.dispatch();
+  await x.t.done(r1, 1, "the cache"); x.store.run("update wakes set delivered=1");
+  x.t.wake("researcher-1", "your person asks something", "you"); x.t.brief(lead, B("fix")); x.t.dispatch();
+  assert.deepEqual([names(x, "researcher"), names(x, "engineer")], [["researcher-1"], []]);
+});
+test("as many work at once as the coordinator briefs, up to 20, and there is still room for their verifiers", async () => {
+  const x = await running({}, []); for (let i = 1; i <= 23; i++) x.t.brief(lead, i % 4 ? B(`e${i}`) : { to: "researcher", title: `r${i}`, done: "a reason", files: [] }); x.t.dispatch();
+  assert.equal(names(x, "engineer").length + names(x, "researcher").length, 20); assert.equal(x.store.tasks().filter((k) => k.state === "working").length, 20);
+  assert.match(x.t.describe(x.store.task(23)!), /waiting for a free engineer, because the team is full/);
+  const w = x.store.tasks().filter((k) => k.state === "working" && k.role === "engineer"); for (const k of w) await x.t.done(as(k.holder!), k.id, "ok"); x.t.dispatch();
+  assert.equal(names(x, "verifier").length, w.length); assert.equal(x.store.tasks().filter((k) => k.state === "ready").length, 0); // whoever waits for a check takes the next brief
+});
+test("a full team says so only when it is full", async () => {
+  const x = await running({}, []); x.t.brief(lead, B("a")); assert.match(x.t.describe(x.store.task(1)!), /waiting for a free engineer {2}/);
+});
+test("the coordinator hears it when the team can get bigger or smaller, and only then", async () => {
+  const x = await running(), said = () => wakes(x, "coordinator").filter((w) => /at the same time/.test(w)); x.t.sized(); x.store.run("update wakes set delivered=1"); x.t.sized(); assert.deepEqual(said(), []);
+  x.t.limits.max_working = 7; x.t.sized(); x.t.sized(); assert.equal(said().length, 1); assert.match(said()[0], /Up to 7 researchers and engineers/); assert.match(said()[0], /yours to decide/);
+  x.t.limits.max_agents = 9; x.t.sized(); assert.match(said()[1], /Up to 3 /); // the other limit can be the tighter one
+  const y = await team(); y.t.setGoal(you, "ship it"); y.store.run("update wakes set delivered=1"); y.t.sized(); assert.deepEqual(wakes(y, "coordinator"), []); // a new one reads it in its instructions
+});
 test("an agent that still waits for a brief it wrote keeps its place", async () => {
   const x = await running({ max_agents: 5 }, []); x.t.brief(lead, { to: "researcher", title: "why?", done: "a reason", files: [] }); x.t.dispatch();
   x.t.brief(r1, B("try it")); await x.t.done(r1, 1, "probably the cache"); x.store.run("update wakes set delivered=1"); x.t.dispatch();
@@ -385,8 +413,8 @@ test("a plan starts nothing until the person approves it", async () => {
   assert.deepEqual(x.store.tasks().map((k) => [k.title, k.role, k.created_by, k.needs, k.holder]), [["find the cause", "researcher", "coordinator", [], "researcher-1"], ["fix it", "engineer", "coordinator", [1], null]]);
 });
 test("the plan says how many agents it starts with, and how many briefs wait", async () => {
-  const x = await running({}, []); const P = (key: string, role = "engineer", needs: string[] = []) => ({ key, role, title: key, done: "d", files: role === "engineer" ? [key] : [], needs }); const says = async (briefs: any[]) => { await x.t.plan(lead, { briefs }); return x.t.openAsks()[0].text; };
-  assert.match(await says([P("a", "researcher"), P("b"), P("c"), P("d"), P("e", "engineer", ["a"])]), /It starts with 1 researcher and 2 engineers\. The other 2 briefs wait/); // ten agents, counting checkers and a place for a verifier
+  const x = await running({ max_working: 3 }, []); const P = (key: string, role = "engineer", needs: string[] = []) => ({ key, role, title: key, done: "d", files: role === "engineer" ? [key] : [], needs }); const says = async (briefs: any[]) => { await x.t.plan(lead, { briefs }); return x.t.openAsks()[0].text; };
+  assert.match(await says([P("a", "researcher"), P("b"), P("c"), P("d"), P("e", "engineer", ["a"])]), /It starts with 1 researcher and 2 engineers\. The other 2 briefs wait/); 
   assert.match(await says([P("a"), P("b", "engineer", ["a"])]), /It starts with 1 engineer\. The other brief waits/); assert.match(await says([P("a"), P("b")]), /It starts with 2 engineers\.$/m);
   for (const n of ["x", "y"]) x.t.brief(lead, B(n)); x.t.dispatch(); assert.match(await says([P("a"), P("b")]), /It starts with 1 engineer\. The other brief waits/); // two places are taken
 });

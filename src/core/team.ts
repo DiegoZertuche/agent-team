@@ -428,10 +428,19 @@ export class Team {
     const free = this.store.agents().filter((a) => a.role === t.role && this.able(a.name) && !this.holding(a.name)).sort((a, b) => Number(knows(b)) - Number(knows(a)));
     return free.find((a) => !of(a).some((o) => OPEN.includes(o.state)))?.name ?? start(t.role) ?? free[0]?.name;
   }
+  /** How many researchers and engineers fit at one time, beside the coordinator, its checker and a verifier. Each brings a checker. */
+  get most(): number { return Math.min(this.limits.max_working, Math.floor((this.limits.max_agents - 3) / 2)); }
+  /** The coordinator decides how many work at once, so it hears when there is more or less room than before. */
+  sized() {
+    const now = String(this.most), was = this.store.get("most"), c = this.store.agents().find((a) => a.role === "coordinator");
+    this.store.set("most", now);
+    if (was !== now && c?.state === "active" && this.store.get("goal_state") === "active") this.wake(c.name, `The size this team can have has changed. Up to ${now} researchers and engineers can work at the same time now. How many do is yours to decide: every brief that is ready gets an agent, a new one if nobody is free.`);
+  }
   /** Room for one more, its checker included. One place is kept for a verifier, or finished work could wait forever.
    *  A checker counts only while the agent it follows is here. */
   private room(role: Role): boolean {
     const all = this.store.agents().filter((a) => HERE.includes(a.state)), here = all.filter((a) => !a.watches || all.some((b) => b.name === a.watches));
+    if (role !== "verifier" && here.filter((a) => WORKERS.includes(a.role)).length >= this.limits.max_working) return false;
     const more = role === "verifier" ? 1 : 2 + (here.some((a) => a.role === "verifier") ? 0 : 1);
     return here.length + more <= this.limits.max_agents;
   }
@@ -439,7 +448,7 @@ export class Team {
   private unused(needed: Role): Agent | undefined {
     const tasks = this.store.tasks().filter((t) => OPEN.includes(t.state));
     return this.store.agents().find((a) => WORKERS.includes(a.role) && a.role !== needed && this.able(a.name)
-      && !tasks.some((t) => [t.holder, t.assignee, t.created_by].includes(a.name)) && !this.store.one("select 1 from wakes where agent=? and delivered is null", a.name));
+      && !tasks.some((t) => [t.holder, t.assignee, t.created_by].includes(a.name)) && this.store.all("select kind from wakes where agent=? and delivered is null", a.name).every((w) => ALONG.includes(w.kind))); // it is never woken for those, so they must not hold its place
   }
   /** Its work is over. It is not woken again, and neither is its checker. */
   private retire(agent: string) {
@@ -723,7 +732,7 @@ export class Team {
   }
   /** How many agents these briefs start with, so the person knows what a yes sets off. */
   private startsWith(briefs: Plan["briefs"]): string {
-    const busy = this.store.tasks().filter((t) => t.state === "working" && t.role !== "verifier").length, places = Math.floor((this.limits.max_agents - 3) / 2) - busy; // the coordinator, its checker, a verifier, and two for each of the others
+    const busy = this.store.tasks().filter((t) => t.state === "working" && t.role !== "verifier").length, places = this.most - busy;
     const now = briefs.filter((b) => !b.needs?.length).slice(0, Math.max(places, 0)), wait = briefs.length - now.length;
     const count = (r: string) => { const n = now.filter((b) => b.role === r).length; return n && `${n} ${r}${n > 1 ? "s" : ""}`; };
     return `It starts with ${WORKERS.map(count).filter(Boolean).join(" and ") || "nobody new"}.${wait ? ` The other ${wait === 1 ? "brief waits" : `${wait} briefs wait`} for that work or for a free place.` : ""}`;
@@ -837,7 +846,7 @@ export class Team {
 
   describe(t: Task): string {
     const w = t.state === "ready" ? this.waitingOn(t) : [];
-    const how = t.state === "review" ? `checked by ${t.reviewer ?? "a new verifier"}` : t.state !== "ready" ? t.state : w.length ? `waiting on ${w.join(",")}` : `waiting for ${t.assignee ?? `a free ${t.role}`}`;
+    const how = t.state === "review" ? `checked by ${t.reviewer ?? "a new verifier"}` : t.state !== "ready" ? t.state : w.length ? `waiting on ${w.join(",")}` : `waiting for ${t.assignee ?? `a free ${t.role}${this.room(t.role) ? "" : ", because the team is full"}`}`;
     return `${t.id}  ${how}  ${t.holder ?? t.role}  ${t.title}`;
   }
   show(id: number): string {

@@ -51,4 +51,6 @@ export async function running(limits: Partial<Limits> = {}, names?: string[]) {
 }
 export const wakes = (x: { store: Store }, agent: string) =>
   x.store.all("select text from wakes where agent=? and delivered is null order by id", agent).map((w) => w.text as string);
+/** Its session fails, and trying again did not help either. */
+export const dies = (x: { engine: FakeEngine; store: Store }, a: string) => { x.engine.of(a).status.state = "failed"; x.store.set("broke:" + a, JSON.stringify({ at: 0, tries: 2, alone: 2 })); };
 export const boxes = (x: { engine: FakeEngine }, a: string): string[] => x.engine.of(a).inbox;

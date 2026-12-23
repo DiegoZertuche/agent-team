@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id), cv = $("floor"), ctx = cv.getCont
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const MONO = '"IBM Plex Mono",monospace', DISP = '"Bricolage Grotesque",sans-serif', TAU = Math.PI * 2;
 const C = Object.fromEntries(["bg", "surface", "ink", "muted", "line", "floor", "rug", "desk", "t0", "t1", "t2", "visor", "eye", "work", "post", "review", "alert", "idle", "accent"].map((k) => [k, getComputedStyle(document.documentElement).getPropertyValue("--" + k).trim()]));
-const RING = { working: C.work, "asking-lead": C.post, review: C.review, "awaiting-fix": C.idle, asking: C.alert, stuck: C.alert, reporting: C.work, idle: C.idle, arriving: C.idle };
+const RING = { working: C.work, "asking-lead": C.post, review: C.review, "awaiting-fix": C.idle, "broke-off": C.idle, asking: C.alert, stuck: C.alert, reporting: C.work, idle: C.idle, arriving: C.idle };
 const rnd = (a, b) => a + Math.random() * (b - a), clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 /* ---------- who is where ---------- */

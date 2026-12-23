@@ -42,12 +42,13 @@ function giveCommand(agent: string, key: string) {
 team.memoryFile = () => { try { return git(repo, "show", "HEAD:.team/memory.md"); } catch { return ""; } };
 team.onJoined = (keys) => { for (const k of keys) giveCommand(k.name, k.key); };
 if (!store.agent("coordinator")) team.onJoined(team.join("coordinator"));
+team.sized();
 
 /** The playbook is plain text. A repo can replace any page by keeping its own copy in .team/playbook. */
 function page(p: string) { const own = join(repo, ".team/playbook", p); return readFileSync(existsSync(own) ? own : join(ROOT, "playbook", p), "utf8"); }
 const briefing = (a: Agent) => (a.role === "checker" ? ["roles/checker.md"] : ["PROTOCOL.md", `roles/${a.role}.md`]).map(page).join("\n\n").replace(/\{\{(\w+)\}\}/g, (_, k) => ({
   name: a.name, role: a.role, team: wrapper(a.name), watches: a.watches ?? "nobody", goal: store.get("goal") ?? "none yet", memory: team.memory(a.name), branch: team.branch(),
-  check: cfg.check || "not set, so use whatever this project tests itself with", max_agents: String(cfg.limits.max_agents),
+  check: cfg.check || "not set, so use whatever this project tests itself with", max_working: String(team.most),
 } as Record<string, string>)[k] ?? `{{${k}}}`);
 
 const runner = new Runner(team, engine, {

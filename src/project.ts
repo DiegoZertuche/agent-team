@@ -38,6 +38,7 @@ export function config(repo: string): Config {
   for (const k of Object.keys(c.limits ?? {})) if (!(k in DEFAULT_LIMITS)) throw new Error(`.team/config.json: there is no limit called "${k}"`);
   const limits = { ...DEFAULT_LIMITS, ...c.limits };
   if (limits.max_agents < 5) throw new Error(".team/config.json: max_agents must be at least 5: the coordinator, someone who does the work, a checker for each of them, and a verifier");
+  if (!(limits.max_working >= 1)) throw new Error(".team/config.json: max_working must be at least 1");
   if (!(limits.seconds_for_checker >= 0 && limits.seconds_for_checker <= 240)) throw new Error(".team/config.json: seconds_for_checker must be from 0 to 240, because a command that waits longer than that is cut off");
   return { check: "", start: "auto", alerts: true, tick_ms: 3000, ...c, limits };
 }

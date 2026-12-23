@@ -111,7 +111,9 @@ export type Agent = {
 };
 
 export type Limits = {
-  /** Agents at one time, counting checkers and verifiers. */
+  /** Researchers and engineers at one time. How many there really are is up to the coordinator, so this is only a ceiling. */
+  max_working: number;
+  /** All agents at one time, counting checkers and verifiers. */
   max_agents: number;
   /** Open briefs a researcher or engineer may have written. The coordinator has no cap. */
   open_briefs_per_agent: number;
@@ -133,11 +135,12 @@ export type Limits = {
 };
 
 export const DEFAULT_LIMITS: Limits = {
-  max_agents: 10,
-  open_briefs_per_agent: 5,
+  max_working: 20,
+  max_agents: 60, // 20 at work, a checker for each, the coordinator and its checker, and 18 verifiers
+  open_briefs_per_agent: 20,
   replies_without_you: 50,
   thread_rest_hours: 1,
-  wakes_per_hour: 40,
+  wakes_per_hour: 200,
   hours_per_goal: 24,
   review_attempts: 3,
   steps_per_look: 5,

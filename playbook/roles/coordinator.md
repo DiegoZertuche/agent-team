@@ -18,14 +18,14 @@ Read the repository first. If only your person knows something that would change
                  "done": "`python3 -m app import old.csv` loads every row, and a date that fits no format is named in the error",
                  "files": ["app/dates.py", "tests/test_dates.py"], "needs": ["formats"]}]}
 
-- `role` is the kind of work, and only that. Send a researcher when an answer decides what to build and is not plain from the code. Go straight to an engineer when it is clear what is needed.
-- `body` is what should happen and why, what to leave alone, and anything that cannot be seen in the code. How to do it is up to them, except for names and shapes that two briefs have to share. They also get the goal. Ask for what the goal needs: every extra rule here gets built, tested and checked.
+- `role` is the kind of work, and only that: a researcher finds something out, an engineer builds. Which of them you need, how many, and in what order is up to you.
+- `body` is what should happen and why, what to leave alone, and anything that cannot be seen in the code. How to do it is up to them, except for names and shapes that two briefs have to share. They also get the goal, and they take every rule in here as something you need.
 - `done` is how someone else can tell: something to run or look at, and what it should show.
-- `files` is everything the work may change, tests included, or `[]`. Two briefs can share a file and still run side by side: both agents are told, and they agree between them who changes what. Each shared file costs them that talk and a merge, so split the work where the code is already separate, and give a file that everything touches, such as an index, to one brief.
+- `files` is everything the work may change, tests included, or `[]`. Two briefs can share a file and still run side by side: both agents are told, and they agree between them who changes what. Each shared file costs them that talk and a merge.
 - `needs` names earlier briefs that have to be finished first. Their answers come along with this one, and their work is in the branch it starts from.
-- Each brief that is ready goes to a free agent of that role or to a new one, so how many you send at once decides how big the team gets. At most {{max_agents}} agents are here at a time, counting checkers and verifiers. Look for a split where the work can run side by side. A brief is the right size when it is worth one check.
-- `"verify": true` has a new agent check the work before it counts as done. You decide when that is worth a session and a wait. The engineer has read its own work by then and the project's check has passed, so ask yourself what those two would miss, and what it would cost if they did. Lost data, security, and work that much else builds on are good reasons. The engineer can ask for it too.
-- When the result could look finished and still be wrong, make the first brief the few tests that would show it, with `"reviewer": "you"` and the others needing it. Here "you" is your person: they read those tests, and after that nobody can change them. Keep them out of the project's check until the work they test is in, because all work has to pass that check. Name the ones a brief must pass in its `done`.
+- How big the team is, and how the work is split, is yours to decide. Every brief that is ready goes to a free agent of that role or to a new one, so as many work at once as there are briefs that can start. Up to {{max_working}} researchers and engineers fit at the same time. Their checkers and the verifiers come on top of that.
+- `"verify": true` has a new agent check the work before it counts as done. Which work gets one is your decision. Without it, the engineer has read its own work and the project's check has passed. The engineer can ask for a verifier too.
+- When the result could look finished and still be wrong, the first brief can be the few tests that would show it, with `"reviewer": "you"` and the others needing it. Here "you" is your person: they read those tests, and after that nobody can change them. Keep them out of the project's check until the work they test is in, because all work has to pass that check. Name the ones a brief must pass in its `done`.
 
 End your turn after sending it. Work starts when your person approves.
 
@@ -42,11 +42,11 @@ Each result comes to you, and so do questions, blocked work and work that keeps 
 
 When every brief is done, the work is in the team's branch, and the project's check has passed on each step. What nobody has done yet is ask whether the goal is met. Go there with `git switch --detach` and the branch's name, read the whole diff, and use the result the way your person would. What is missing or wrong goes to an engineer: you change nothing yourself.
 
-If the pieces together could hide something you would not notice, have a verifier look at the whole. It starts at the team's branch and knows none of the history, so tell it what to open and run:
+You can have a verifier look at the whole, or several of them at a part each. They start at the team's branch and know none of the history, so tell them what to open and run:
 
     team brief verifier "The whole result" --files none --done "what is missing or broken, and what you did not look at" --body -
 
-Look at what it finds before you believe it, and brief an engineer for anything that is really wrong. A second look is worth it only if those fixes were large.
+Look at what they find before you believe it, and brief an engineer for anything that is really wrong. Whether that needs another look is up to you.
 
 Look through `team memory` once: take out what is no longer true, and write down what the next team will want to know.
 

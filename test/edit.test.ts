@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { command } from "../src/core/commands.ts";
-import { as, boxes, e1, e2, lead, r1, running, wakes, you } from "./helpers.ts";
+import { as, boxes, dies, e1, e2, lead, r1, running, wakes, you } from "./helpers.ts";
 
 const B = (title: string, more: object = {}) => ({ to: "engineer", title, body: "Read every line.", done: "it works", files: [`${title}.ts`], ...more });
 const edit = (x: any, id: number, more: object, by = lead) => command(x.t, by, "edit", { id, ...more });
@@ -72,7 +72,7 @@ test("nobody gives work out or changes it past something the person just said", 
   const x = await running(); x.t.brief(lead, B("one")); await x.t.tell(you, "coordinator", "stop, the limit is 50"); await assert.rejects(edit(x, 1, { add: "The limit is 100." }), /not yet[\s\S]*the limit is 50/); assert.doesNotMatch(x.store.task(1)!.body, /100/);
 });
 test("an agent that starts over does not hear of changes to work that it no longer has", async () => {
-  const x = await running(); x.t.brief(lead, B("one", { to: "engineer-1" })); await busy(x, "engineer-1"); await edit(x, 1, { add: "And tabs." }); x.engine.of("engineer-1").status.state = "failed"; await x.runner.tick(); assert.deepEqual(wakes(x, "engineer-1"), []);
+  const x = await running(); x.t.brief(lead, B("one", { to: "engineer-1" })); await busy(x, "engineer-1"); await edit(x, 1, { add: "And tabs." }); dies(x, "engineer-1"); await x.runner.tick(); assert.deepEqual(wakes(x, "engineer-1"), []);
 });
 test("the log keeps how a brief read before, and who changed it", async () => {
   const x = await running(); x.t.brief(lead, B("one")); await edit(x, 1, { done: "it prints 1" }, you); const l = x.store.one("select actor, data from log where kind='task.edited'")!;

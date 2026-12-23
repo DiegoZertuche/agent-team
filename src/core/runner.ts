@@ -33,7 +33,8 @@ export class Runner {
     try {
       await this.guard("board", () => { this.team.endRests(); return this.readBoard(); });
       const st = new Map<string, SessionStatus>();
-      if (!this.team.store.get("paused")) await this.guard("dispatch", async () => { const joined = this.team.dispatch(); if (joined.length) this.team.onJoined(joined); });
+      if (!this.team.store.get("paused") && this.broken().length < 2) await this.guard("dispatch", async () => { const joined = this.team.dispatch(); if (joined.length) this.team.onJoined(joined); });
+      if (!this.broken().length) this.team.store.set("broke-told", null);
       await this.guard("hours", () => this.checkHours());
       const agents = this.team.store.agents(), running = agents.filter((a) => a.session);
       const tend = (l: Agent[]) => Promise.all(l.map((a) => this.guard(a.name, () => this.tend(a, st))));
@@ -92,6 +93,9 @@ export class Runner {
     all.set(a.name, st); s.set("activity:" + a.name, st.state);
     if (st.workdir && real(st.workdir) !== a.workdir) this.setAgent(a, { workdir: real(st.workdir) });
 
+    if (st.state === "failed" && !(await this.lost(a))) return;
+    const b = s.get("broke:" + a.name);
+    if (b && (st.state !== "busy" || Date.now() - JSON.parse(b).at > 5 * 60_000)) s.set("broke:" + a.name, null); // it works again
     if (st.state === "failed") {
       this.setAgent(a, { state: "failed" });
       const freed = this.team.dropAgent(a.name, `${a.name}'s session failed`);
@@ -108,6 +112,25 @@ export class Runner {
     if (a.state === "checking") return this.checkGuardrails(a, st);
     await this.deliver(a);
     if (a.role !== "coordinator" && s.get("activity:" + a.name) !== "busy") await this.tidy(a, s.get("goal_state") === "finished");
+  }
+  /** Agents whose last turn broke off, and who are tried again. */
+  private broken() { return this.team.store.agents().filter((a) => ["checking", "active"].includes(a.state) && this.team.store.get("broke:" + a.name)).map((a) => a.name); }
+  /** A turn broke off: the model could not be reached, the plan ran out, or the computer slept. The session still knows everything, so it is told to
+   *  go on, after 1, 5 and then every 10 minutes. True when it is given up: two tries did not help while nobody else had trouble. */
+  private async lost(a: Agent): Promise<boolean> {
+    const s = this.team.store, k = "broke:" + a.name, b = JSON.parse(s.get(k) ?? "null");
+    if (!b) { s.set(k, JSON.stringify({ at: Date.now(), tries: 0 })); s.log("runner", "agent.broke", { name: a.name }); return false; }
+    const all = this.broken(), many = all.length > 1;
+    if (!many && b.alone >= 2) return true;
+    if (b.tries && many && !s.get("broke-told")) {
+      s.set("broke-told", "1");
+      const text = `the last turns of ${all.length > 4 ? `${all.length} agents` : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`} broke off. The plan they run on may be used up, or the model cannot be reached. I add nobody until that is over, and try them again every 10 minutes. They keep their work and go on where they were, so there is nothing you have to do.`;
+      await this.team.messages.post("runner", text); this.team.alert(text);
+    }
+    if (s.get("paused") || Date.now() - b.at < [1, 5, 10][Math.min(b.tries, 2)] * 60_000) return false;
+    s.set(k, JSON.stringify({ at: Date.now(), tries: b.tries + 1, alone: many ? 0 : (b.alone ?? 0) + 1 }));
+    await this.engine.wake(a.session!, a.state === "checking" ? PROBE : `${STAMP}\nYour last turn broke off before it was over, and that was not your doing. Go on where you were.`);
+    return false;
   }
   /** The person talks to coordinators, so the others stay out of their way unless they are at work or need them. */
   private async tidy(a: Agent, over: boolean) {

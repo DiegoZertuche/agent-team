@@ -75,7 +75,7 @@ Say what should happen and why, how you will know it is done, and what to leave 
 | **Verifier** | Checks one finished piece of work when someone asks for that, and then leaves. It is always a new one, so it has seen none of the history. |
 | **Checker** | Follows one coordinator, researcher or engineer while it works, reads what it thinks and does, and sends it a note when something looks wrong. It gives advice and cannot stop anyone. |
 
-The team is not a fixed size. The runner starts an agent when there is a brief that nobody is free to take.
+The team is not a fixed size, and the coordinator decides how big it gets: every brief that can start gets an agent, a new one if nobody is free. The limits below are only a ceiling.
 
 ### Where this comes from
 
@@ -117,6 +117,7 @@ These parts are choices of this project: you approve the first briefs, work is r
 - **Your word is yours.** Only you can set a goal, approve a plan, or lift a denied action. A post counts as yours only if the message service says a person wrote it.
 - **You hear when it is your turn.** A notification on your Mac says when a plan or a question waits for you and when the goal is met. Set `"alerts": false` in `.team/config.json` to turn that off.
 - **Your phone stays quiet otherwise.** T3 tells your phone about every turn that any agent ends. After `team connect`, you only hear from an agent when it asks you something, when the goal is met, when you were talking to it, when its session needs you, or when it fails. What the team's own program asks, such as after 24 hours, shows on your Mac and on the board.
+- **A turn that breaks off is not the end of an agent.** When your plan runs out, Claude cannot be reached or your Mac slept, agents keep their work, and the runner tells them to go on: after a minute, after five, and then every ten. When it happens to several at once, it adds nobody until that is over, and tells you once.
 - **Your branch is left alone.** Each goal starts from what you have at that moment and ends in its own branch: `team/result`, then `team/result-2`, and so on. You merge it when you are happy with it. Merge one goal's result before you set a goal that builds on it.
 
 ## Limits
@@ -125,18 +126,19 @@ Set them in `.team/config.json` under `limits`.
 
 | Limit | Default | What it does |
 | --- | --- | --- |
-| `max_agents` | 10 | how many agents are here at one time, checkers and verifiers included. At least 5. Briefs wait when it is full |
-| `open_briefs_per_agent` | 5 | how many briefs a researcher or engineer can have open. The coordinator has no cap |
+| `max_working` | 20 | how many researchers and engineers are here at one time. Briefs wait when the team is full |
+| `max_agents` | 60 | how many agents are here at one time, checkers and verifiers included. At least 5 |
+| `open_briefs_per_agent` | 20 | how many briefs a researcher or engineer can have open. The coordinator has no cap |
 | `replies_without_you` | 50 | after this many posts in a thread, it rests, and you are told. What agents say in it reaches the others later, or as soon as you post there |
 | `thread_rest_hours` | 1 | how long such a thread rests |
-| `wakes_per_hour` | 40 | the agent then rests, and you are told. A checker rests without telling you |
+| `wakes_per_hour` | 200 | the agent then rests, and you are told. A checker rests without telling you |
 | `hours_per_goal` | 24 | the team then pauses and asks you |
 | `review_attempts` | 3 | after this many failed checks, whoever wrote the brief decides |
 | `steps_per_look` | 5 | how many steps an agent takes before its checker looks again |
 | `seconds_for_checker` | 180 | how long work that is handed in waits, at most, for its checker to read along. 240 is the most, and 0 turns the wait off |
 | `memory_notes` | 40 | how many notes the team keeps. Every new agent reads all of them |
 
-**What it costs.** Each checker is a session of its own that reads most of what its agent does, and each check is a new session. To spend less, put those roles on a smaller model (see below), raise `steps_per_look`, or lower `max_agents`.
+**What it costs.** Each checker is a session of its own that reads most of what its agent does, and each check is a new session. To spend less, put those roles on a smaller model (see below), raise `steps_per_look`, or lower `max_working`.
 
 `team pause` stops all waking at once. An agent in the middle of a turn finishes it, because T3 has no way to stop a thread from the command line. You can stop it in T3.
 

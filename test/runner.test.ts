@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { command } from "../src/core/commands.ts";
 import { readHook } from "../src/guardrails/claude-code.ts";
-import { boxes, e1, e2, lead, r1, running, team, v1, wakes, you } from "./helpers.ts";
+import { boxes, dies, e1, e2, lead, r1, running, team, v1, wakes, you } from "./helpers.ts";
 
 const B = (title: string, more: object = {}) => ({ to: "engineer", title, done: "it works", files: [`${title}.ts`], verify: true, ...more });
 /** Let the agents that were started, checked and briefed along the way settle. */
@@ -151,14 +151,55 @@ test("an agent that waits for an answer, or for a brief it wrote, keeps its own"
   await x.runner.tick(); assert.match(boxes(x, "researcher-1").at(-1)!, /still have task 1/); // now it is up to this one again
 });
 test("when an agent dies, its brief goes to another one, and so does what it was checking", async () => {
-  const x = await running({}, ["engineer-1"]); x.t.brief(lead, B("a")); x.t.brief(lead, B("b")); await ticks(x); x.engine.of("engineer-2").status.state = "busy"; x.engine.of("engineer-1").status.state = "failed"; await x.runner.tick(); await ticks(x);
+  const x = await running({}, ["engineer-1"]); x.t.brief(lead, B("a")); x.t.brief(lead, B("b")); await ticks(x); x.engine.of("engineer-2").status.state = "busy"; dies(x, "engineer-1"); await x.runner.tick(); await ticks(x);
   assert.equal(x.store.agent("engineer-1")!.state, "failed"); assert.deepEqual([x.store.task(1)!.state, x.store.task(1)!.holder], ["working", "engineer-3"]);
   assert.ok(boxes(x, "coordinator").some((m) => /engineer-1's session failed[\s\S]*Task 1/.test(m)));
-  await x.t.done(e2, 2, "ok"); await ticks(x); x.engine.of("verifier-1").status.state = "failed"; await ticks(x); assert.equal(x.store.task(2)!.reviewer, "verifier-2");
+  await x.t.done(e2, 2, "ok"); await ticks(x); dies(x, "verifier-1"); await ticks(x); assert.equal(x.store.task(2)!.reviewer, "verifier-2");
 });
 test("a checker that dies is reported and holds nobody up", async () => {
-  const x = await running({}, []); x.t.brief(lead, B("a")); await ticks(x); x.engine.of("engineer-1-checker").status.state = "failed"; await x.runner.tick();
+  const x = await running({}, []); x.t.brief(lead, B("a")); await ticks(x); dies(x, "engineer-1-checker"); await x.runner.tick();
   assert.equal(x.t.openAsks().length, 0); assert.match(x.board.posts.at(-1)!.text, /nobody follows engineer-1/); assert.equal(x.store.task(1)!.holder, "engineer-1");
+});
+
+// ---- a turn that broke off ----
+
+const minutes = (x: any, n: number) => { for (const r of x.store.all("select key, value from kv where key like 'broke:%'")) { const b = JSON.parse(r.value); x.store.set(r.key, JSON.stringify({ ...b, at: b.at - n * 60_000 })); } };
+const breaks = (x: any, ...a: string[]) => { for (const n of a) x.engine.of(n).status.state = "failed"; };
+test("an agent whose turn broke off goes on in the same session, and keeps its brief", async () => {
+  const x = await running({}, ["engineer-1"]); x.t.brief(lead, B("a")); await ticks(x); const n = boxes(x, "engineer-1").length; breaks(x, "engineer-1"); await ticks(x, 3);
+  assert.equal(boxes(x, "engineer-1").length, n); minutes(x, 1); await ticks(x, 3); // not at once, and once only
+  assert.equal(boxes(x, "engineer-1").length, n + 1); assert.match(boxes(x, "engineer-1").at(-1)!, /broke off[\s\S]*Go on where you were/); assert.equal(x.store.task(1)!.holder, "engineer-1"); assert.equal(x.board.posts.filter((p) => /broke off/.test(p.text)).length, 0);
+  x.engine.of("engineer-1").status.state = "idle"; await x.runner.tick(); assert.equal(x.store.get("broke:engineer-1"), null); assert.equal(x.store.agent("engineer-1")!.state, "active");
+});
+test("an agent that breaks off again and again, alone, is given up", async () => {
+  const x = await running({}, ["engineer-1"]); x.t.brief(lead, B("a")); await ticks(x); breaks(x, "engineer-1"); await x.runner.tick(); minutes(x, 1); await x.runner.tick(); minutes(x, 5); await x.runner.tick();
+  assert.equal(x.store.agent("engineer-1")!.state, "active"); await x.runner.tick(); assert.equal(x.store.agent("engineer-1")!.state, "failed"); await ticks(x); assert.equal(x.store.task(1)!.holder, "engineer-2");
+});
+test("a turn that broke off long ago does not count against an agent that went on working", async () => {
+  const x = await running({}, ["engineer-1"]); breaks(x, "engineer-1"); await x.runner.tick(); minutes(x, 1); await x.runner.tick(); x.engine.of("engineer-1").status.state = "busy"; await x.runner.tick(); assert.ok(x.store.get("broke:engineer-1")); // it may still break off right away
+  minutes(x, 6); await x.runner.tick(); assert.equal(x.store.get("broke:engineer-1"), null);
+});
+test("when several break off, it is not about them: nobody is given up or added, the person hears it once, and all go on when it is over", async () => {
+  const x = await running({}, ["engineer-1", "engineer-2"]); for (const n of ["a", "b"]) x.t.brief(lead, B(n)); await ticks(x); const told: string[] = []; x.t.alert = (s) => told.push(s); const size = x.store.agents().length;
+  breaks(x, "engineer-1", "engineer-2"); await x.runner.tick(); x.t.brief(lead, B("c")); minutes(x, 1); await x.runner.tick(); assert.deepEqual(told, []); // it may be over already
+  for (let i = 0; i < 6; i++) { await ticks(x); minutes(x, 11); } await x.runner.tick();
+  assert.equal(x.store.agents().length, size); assert.deepEqual(x.store.tasks().map((k) => k.holder), ["engineer-1", "engineer-2", null]);
+  assert.equal(told.length, 1); assert.match(told[0], /engineer-1 and engineer-2/); assert.match(x.board.posts.at(-1)!.text, /plan they run on may be used up[\s\S]*nothing you have to do/); assert.equal(x.t.openAsks().length, 0);
+  x.engine.of("engineer-1").status.state = x.engine.of("engineer-2").status.state = "busy"; minutes(x, 11); await ticks(x); assert.equal(x.store.task(3)!.holder, "engineer-3");
+  breaks(x, "engineer-1", "engineer-2"); await ticks(x); minutes(x, 1); await ticks(x); minutes(x, 5); await ticks(x); assert.equal(told.length, 2); // another time
+});
+test("whoever is tried last when it is over still gets that try", async () => {
+  const x = await running({}, ["engineer-1", "engineer-2"]); breaks(x, "engineer-1", "engineer-2"); for (let i = 0; i < 4; i++) { await ticks(x); minutes(x, 11); } await x.runner.tick();
+  x.engine.of("engineer-1").status.state = "idle"; await ticks(x, 3); assert.equal(x.store.agent("engineer-2")!.state, "active"); const n = boxes(x, "engineer-2").length;
+  minutes(x, 11); await x.runner.tick(); assert.equal(boxes(x, "engineer-2").length, n + 1); x.engine.of("engineer-2").status.state = "idle"; await x.runner.tick(); assert.equal(x.store.get("broke:engineer-2"), null);
+});
+test("a new agent whose first turn breaks off is set up again, not told to go on", async () => {
+  const x = await running({}, []); x.engine.onMessage = () => {}; x.t.brief(lead, B("a")); await x.runner.tick(); breaks(x, "engineer-1"); await x.runner.tick(); minutes(x, 1); await x.runner.tick();
+  assert.equal(boxes(x, "engineer-1").length, 2); assert.equal(boxes(x, "engineer-1")[1], boxes(x, "engineer-1")[0]);
+});
+test("a paused team does not try again", async () => {
+  const x = await running({}, ["engineer-1"]); breaks(x, "engineer-1"); await x.runner.tick(); x.t.pause(you); minutes(x, 1); const n = boxes(x, "engineer-1").length; await ticks(x); assert.equal(boxes(x, "engineer-1").length, n);
+  x.t.resume(you); await x.runner.tick(); assert.equal(boxes(x, "engineer-1").length, n + 1);
 });
 
 // ---- checkers ----
@@ -200,15 +241,15 @@ test("a checker at its hourly limit rests without asking the person, and later c
 });
 test("the checker of an agent that died does not take a place", async () => {
   const x = await running({ max_agents: 4 }, []); x.t.brief(lead, B("a")); await ticks(x, 3);
-  assert.equal(x.store.task(1)!.holder, "engineer-1"); x.engine.of("engineer-1").status.state = "failed"; await ticks(x, 2);
+  assert.equal(x.store.task(1)!.holder, "engineer-1"); dies(x, "engineer-1"); await ticks(x, 2);
   assert.equal(x.store.task(1)!.holder, "engineer-2");
 });
 test("an agent that is started again does not get a brief that went to someone else", async () => {
-  const x = await running(); x.engine.of("engineer-1").status.state = "failed"; x.t.brief(lead, B("a"));
+  const x = await running(); dies(x, "engineer-1"); x.t.brief(lead, B("a"));
   await x.t.tell(you, "engineer-1", "mind the tabs"); await ticks(x, 2); assert.equal(x.store.task(1)!.holder, "engineer-2"); x.engine.of("engineer-2").status.state = "busy";
   x.t.retry(you, "engineer-1"); await ticks(x, 3);
   assert.match(boxes(x, "engineer-1").at(-1)!, /mind the tabs/); assert.doesNotMatch(boxes(x, "engineer-1").join("\n"), /A brief for you/);
-  await x.t.done(e2, 1, "ok"); await x.runner.tick(); assert.equal(x.store.task(1)!.reviewer, "verifier-1"); x.engine.of("verifier-1").status.state = "failed"; await ticks(x, 2);
+  await x.t.done(e2, 1, "ok"); await x.runner.tick(); assert.equal(x.store.task(1)!.reviewer, "verifier-1"); dies(x, "verifier-1"); await ticks(x, 2);
   assert.equal(x.store.task(1)!.reviewer, "verifier-2"); x.t.retry(you, "verifier-1"); await ticks(x, 3); assert.doesNotMatch(boxes(x, "verifier-1").join("\n"), /Check task/);
 });
 
@@ -226,7 +267,7 @@ test("everyone but the coordinator is put out of sight when they rest, once each
   await ticks(x); assert.deepEqual(x.engine.tidied.slice(2), ["engineer-1 resting"]);
 });
 test("an agent that is busy, waits for the person or has failed stays in sight", async () => {
-  const x = await running(); x.engine.tidies = true; x.engine.of("engineer-1").status.state = "needs-person"; x.engine.of("engineer-2").status.state = "failed"; await ticks(x, 2); assert.deepEqual(x.engine.tidied, []);
+  const x = await running(); x.engine.tidies = true; x.engine.of("engineer-1").status.state = "needs-person"; dies(x, "engineer-2"); await ticks(x, 2); assert.deepEqual(x.engine.tidied, []);
   x.engine.of("engineer-1").status.state = "busy"; await ticks(x, 2); assert.deepEqual(x.engine.tidied, []);
 });
 test("a verifier that is done is put away for good once its turn has ended, and so is everyone when the goal is met", async () => {

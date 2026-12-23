@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { look, step } from "../src/office/look.ts";
-import { e1, e2, lead, running, team, you } from "./helpers.ts";
+import { dies, e1, e2, lead, running, team, you } from "./helpers.ts";
 
 const B = (title: string, f = {}) => ({ to: "engineer", title, done: "it works", files: ["a.ts"], ...f });
 /** What everyone is seen doing. */
@@ -34,7 +34,8 @@ test("what waits for the person is with the agent it is about, and says what kin
   await x.t.approve(you); assert.deepEqual(look(x.store).asks.map((a) => a.kind), ["question", "session"]);
 });
 test("an agent that has not started, or has failed, does not look like it is resting", async () => {
-  const x = await team(); assert.equal(doing(x)["engineer-1"], "arriving"); const y = await running(); y.engine.of("engineer-1").status.state = "failed"; y.engine.of("coordinator").status.state = "failed"; await y.runner.tick();
+  const x = await team(); assert.equal(doing(x)["engineer-1"], "arriving"); const y = await running(); y.engine.of("engineer-1").status.state = "failed"; await y.runner.tick(); assert.equal(doing(y)["engineer-1"], "broke-off"); // it is tried again
+  for (const n of ["engineer-1", "coordinator"]) { dies(y, n); await y.runner.tick(); }
   assert.equal(doing(y)["engineer-1"], "stuck"); assert.equal(doing(y).coordinator, "asking"); assert.equal(look(y.store).asks[0].kind, "restart"); // the coordinator is the one the person has to start again
 });
 test("checkers stay with the one they follow, and those who have left are gone", async () => {
