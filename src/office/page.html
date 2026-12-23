@@ -3,6 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7f5f0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Office">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
 <title>Agent office</title>
 <link rel="stylesheet" href="/office.css">
 </head>
@@ -11,7 +16,7 @@
 <header>
   <div>
     <h1>The agent floor</h1>
-    <p class="sub">Each room is one team. Click a room to go in, or an agent to see what it does and talk to it. Esc brings you back.</p>
+    <p class="sub">Each room is one team. Go into a room, or pick an agent to see what it does and talk to it. <span class="keys">Esc brings you back.</span></p>
   </div>
   <div class="stats" id="stats"></div>
 </header>
@@ -37,6 +42,7 @@
 <div class="roster" id="roster"></div>
 <h2 class="part">Latest on the boards</h2>
 <ul class="feed" id="feed"></ul>
+<div class="keep" id="keep"></div>
 </div>
 <script type="module" src="/office.js"></script>
 </body>

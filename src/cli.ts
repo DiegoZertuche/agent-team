@@ -6,6 +6,9 @@ import { call } from "./client.ts";
 import { loadEngine } from "./connectors/index.ts";
 import { hookReply, readHook } from "./guardrails/claude-code.ts";
 import { closeOffice, openOffice } from "./office/open.ts";
+import { phoneOff, phoneOn, tailnet } from "./office/phone.ts";
+import { qr } from "./office/qr.ts";
+import { record } from "./office/record.ts";
 import { config, git, home, project } from "./project.ts";
 import { placeCommand, ready, setup } from "./setup.ts";
 
@@ -17,6 +20,7 @@ You
                                           only get this folder ready: git, the team's files, and the engine
   goal TEXT                               say what you want done
   office [stop]                           see all your teams at work, answer them and talk to them, in your browser
+  office --phone [off]                    the same on your phone, through Tailscale
   board                                   a link to sign in to the team's board
   status                                  goal, agents, tasks, and what waits for you
   approve                                 accept the coordinator's plan
@@ -54,7 +58,7 @@ TEXT can be "-" to read it from standard input.`;
 
 const argv = process.argv.slice(2), cmd = argv.some((a) => a === "--help" || a === "-h") ? "help" : argv.shift() ?? "help";
 const flags: Record<string, string | true> = {}, words: string[] = [];
-const VALUE = ["check", "protect", "remote", "thread", "title", "body", "add", "needs", "reviewer", "files", "done"], SWITCH = ["json", "verify"];
+const VALUE = ["check", "protect", "remote", "thread", "title", "body", "add", "needs", "reviewer", "files", "done"], SWITCH = ["json", "verify", "phone"];
 for (let i = 0; i < argv.length; i++) {
   const m = argv[i].match(/^--([a-z]+)$/);
   if (m && VALUE.includes(m[1])) flags[m[1]] = argv[++i] ?? fail(`--${m[1]} needs a value`);
@@ -85,9 +89,17 @@ async function rpc(c: string, args: object = {}, ms?: number) {
 async function office() {
   personOnly();
   if (words[0] === "stop") return (await closeOffice()) ? "the office is closed. Your teams go on without it" : "the office was not open";
-  const link = await openOffice();
+  if (flags.phone) return onPhone();
+  const link = await openOffice(), { phone, port } = record();
+  if (phone && phone.to !== port) await phoneOn(port!, phone.host.replace(/:\d+$/, ""), () => {}).catch((e) => console.error(`team: the office is open, but not on your phone. ${e.message}\n`));
   if (process.platform === "darwin" && process.stdout.isTTY) execFile("open", [link], () => {});
   return `${link}\n\nThis link works once, for five minutes. After that, this browser stays signed in at ${new URL(link).origin}`;
+}
+async function onPhone() {
+  if (words[0] === "off") return (await phoneOff()) ? "your phone cannot reach the office any more. It is still open on this computer" : "the office has no address for your phone";
+  const net = await tailnet(), link = new URL(await openOffice()), { host } = await phoneOn(Number(link.port), net.name, (t) => process.stderr.write(t)), there = `https://${host}/${link.hash}`;
+  return lines(process.stdout.isTTY ? `Point your phone's camera at this:\n\n${qr(there) ?? ""}\n` : undefined, `${there}\n`, `This link works once, for five minutes. After that, your phone stays signed in at https://${host}`,
+    net.phones ? "Tailscale has to be on, here and on your phone" : "There is no phone in your Tailscale network yet. Install the Tailscale app on it, sign in with the account you use here, and turn it on", "`team office --phone off` takes this address away");
 }
 const running = () => rpc("whoami").then(() => true, () => false);
 /** Asks for a remote, but only when there is a person at the keyboard. */

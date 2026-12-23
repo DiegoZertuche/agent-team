@@ -1,31 +1,33 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COFFEE, highOf, place, RW, SAYS, TABLE, YOUR_DESK } from "../src/office/places.js";
+import { highOf, place, rowsOf, says, TALL, WIDE } from "../src/office/places.js";
+
+type Plan = typeof WIDE;
 
 type Someone = { name: string; role: string; doing: string; watches?: string; task?: { state: string }; boardUntil?: number; at?: number[]; spot?: string };
 type Box = [left: number, top: number, right: number, bottom: number];
 const one = (name: string, doing: string, more = {}): Someone => ({ name, role: name.split("-")[0], doing, ...more });
-/** How much of the floor someone takes: the figure, and below it the name and what it is doing, in letters 6 and 4.5 wide. */
+/** How much of the floor someone takes: the figure, and below it the name and what it is doing. A letter is 0.6 as wide as it is high. */
 const figure = ({ at: [x, y] }: any): Box => [x - 14, y - 24, x + 14, y + 20];
-const words = ({ at: [x, y], name, doing }: any): Box => { const w = Math.max(name.length * 3, SAYS[doing as keyof typeof SAYS].length * 2.25); return [x - w, y + 21, x + w, y + 41]; };
-const touch = (a: Someone, on: Box[]) => [figure(a), words(a)].some((p) => on.some((q) => p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3]));
-const THINGS: [string, Box][] = [["the coffee machine", [COFFEE[0] - 11, COFFEE[1] - 14, COFFEE[0] + 11, COFFEE[1] + 12]], ["the review table", [TABLE[0] - 28, TABLE[1] - 17, TABLE[0] + 28, TABLE[1] + 17]], ["the person's desk", [YOUR_DESK[0] - 40, YOUR_DESK[1] - 24, YOUR_DESK[0] + 40, YOUR_DESK[1] + 36]]];
+const words = ({ at: [x, y], name, doing }: any, plan: Plan): Box => { const w = Math.max(name.length * plan.type[0], says(doing, plan).length * plan.type[1]) * 0.3; return [x - w, y + 21, x + w, y + 41]; };
+const touch = (a: Someone, on: Box[], plan: Plan) => [figure(a), words(a, plan)].some((p) => on.some((q) => p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3]));
+const things = (crew: Someone[], plan: Plan): [string, Box][] => { const c = plan.coffee(rowsOf(crew)), t = plan.table, y = plan.you, [x, top, w] = plan.board; return [["the coffee machine", [c[0] - 11, c[1] - 14, c[0] + 11, c[1] + 12]], ["the review table", [t[0] - 28, t[1] - 17, t[0] + 28, t[1] + 17]], ["the person's desk", [y[0] - 40, y[1] - 24, y[0] + 40, y[1] + 36]], ["the board", [x, top, x + w, top + 22]]]; };
 /** Give everyone a place, and say who stands on whom. A checker is small and stands next to the one it follows. */
-function crowded(crew: Someone[]) {
-  place(crew); const all = crew.filter((a) => a.role !== "checker"), high = highOf(crew);
-  const walls: Box[] = [[-99, -99, 0, 9999], [RW, -99, 9999, 9999], [-99, high, 9999, 9999]];
+function crowded(crew: Someone[], plan: Plan = WIDE) {
+  place(crew, plan); const all = crew.filter((a) => a.role !== "checker"), high = highOf(crew, plan);
+  const walls: Box[] = [[-99, -99, 0, 9999], [plan.w, -99, 9999, 9999], [-99, high, 9999, 9999]];
   return all.flatMap((a, i) => [
-    ...all.slice(i + 1).filter((b) => touch(a, [figure(b), words(b)])).map((b) => `${a.name} (${a.doing}) and ${b.name} (${b.doing})`),
-    ...THINGS.filter(([, t]) => touch(a, [t])).map(([n]) => `${a.name} (${a.doing}) and ${n}`), ...(touch(a, walls) ? [`${a.name} (${a.doing}) and the wall`] : []),
+    ...all.slice(i + 1).filter((b) => touch(a, [figure(b), words(b, plan)], plan)).map((b) => `${a.name} (${a.doing}) and ${b.name} (${b.doing})`),
+    ...things(crew, plan).filter(([, t]) => touch(a, [t], plan)).map(([n]) => `${a.name} (${a.doing}) and ${n}`), ...(touch(a, walls, plan) ? [`${a.name} (${a.doing}) and the wall`] : []),
   ]);
 }
 
 test("two verifiers that wait for a fix do not stand on each other", () => {
   assert.deepEqual(crowded([one("coordinator", "idle"), one("researcher-1", "idle"), one("researcher-2", "working"), one("verifier-3", "awaiting-fix", { task: { state: "working" } }), one("verifier-4", "awaiting-fix", { task: { state: "working" } })]), []);
 });
-test("nobody stands on someone else, whoever comes, goes, works, rests or checks", () => {
+for (const [screen, plan] of [["a computer", WIDE], ["a phone", TALL]] as [string, Plan][]) test(`nobody stands on someone else on ${screen}, whoever comes, goes, works, rests or checks`, () => {
   let seed = 7; const pick = <T>(l: T[]) => l[(seed = (seed * 48271) % 2147483647) % l.length];
-  const does: Record<string, string[]> = { coordinator: ["idle", "working", "asking", "reporting"], researcher: ["idle", "working", "review", "asking-lead", "stuck", "arriving"], engineer: ["idle", "working", "review", "asking-lead", "waiting", "stuck", "arriving"], verifier: ["idle", "working", "awaiting-fix", "stuck", "arriving"] };
+  const does: Record<string, string[]> = { coordinator: ["idle", "working", "asking", "reporting"], researcher: ["idle", "working", "review", "asking-lead", "stuck", "broke-off", "arriving"], engineer: ["idle", "working", "review", "asking-lead", "waiting", "stuck", "broke-off", "arriving"], verifier: ["idle", "working", "awaiting-fix", "stuck", "broke-off", "arriving"] };
   for (let team = 0; team < 60; team++) {
     let crew = [one("coordinator", "idle")], n = 0; const most = pick([4, 7, 12, 20]);
     for (let step = 0; step < 120; step++) {
@@ -33,7 +35,7 @@ test("nobody stands on someone else, whoever comes, goes, works, rests or checks
       if (crew.length < most && pick([0, 1, 2]) === 0) crew.push(one(`${role}-${(n++ % 9) + 1}`, "arriving"));
       else if (a.role !== "coordinator" && pick([0, 1, 2, 3, 4, 5]) === 0) crew = crew.filter((x) => x !== a);
       else { a.doing = pick(does[a.role]); a.task = a.role === "verifier" ? { state: a.doing === "awaiting-fix" ? "working" : "review" } : undefined; a.boardUntil = pick([0, 0, 0, 1]); if (a.doing === "asking" || a.doing === "reporting") a.boardUntil = 0; }
-      assert.deepEqual(crowded(crew), [], `team ${team}, step ${step}`);
+      assert.deepEqual(crowded(crew, plan), [], `team ${team}, step ${step}`);
     }
   }
 });
@@ -63,4 +65,9 @@ test("when a place is full, whoever has a desk goes there, and verifiers still f
 test("a checker is next to the desk of the one it follows", () => {
   const crew = [one("coordinator", "idle"), one("coordinator-checker", "idle", { role: "checker", watches: "coordinator" }), one("engineer-1", "idle"), one("engineer-2", "idle"), one("engineer-2-checker", "idle", { role: "checker", watches: "engineer-2" })];
   place(crew); assert.deepEqual([crew[1].at, crew[4].at], [[39, 123], [173.5, 221]]);
+});
+test("on a phone the lounge is below the desks, and moves down when a team gets more of them", () => {
+  const crew = [one("engineer-1", "working"), one("engineer-2", "idle")]; place(crew, TALL); const was = crew[1].at![1], high = highOf(crew, TALL); assert.ok(was > crew[0].at![1]);
+  for (let n = 3; n < 6; n++) crew.push(one(`engineer-${n}`, "working")); place(crew, TALL); assert.equal(crew[1].spot, "lounge:0"); assert.equal(crew[1].at![1], was + 80); assert.equal(highOf(crew, TALL), high + 80);
+  place(crew, WIDE); assert.deepEqual(crew[1].at, [444, 268]); // the phone was turned
 });

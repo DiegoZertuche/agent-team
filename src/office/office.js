@@ -1,16 +1,19 @@
 /* The page of the office. The top half draws the floor, and the bottom half is the panel, the lists and what the person clicks.
    All of it comes from /state, which says where everyone is. Nothing here is made up, except for how they walk and fidget. */
-import { calls, COFFEE, DOOR, deskAt as deskIn, highOf, LEAD, place, rests, RH, RW, SAYS, TABLE, worker, YOUR_DESK } from "./places.js";
+import { calls, highOf, place, rests, rowsOf, says as inWords, TALL, WIDE, worker } from "./places.js";
 const $ = (id) => document.getElementById(id), cv = $("floor"), ctx = cv.getContext("2d");
-const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches, narrow = matchMedia("(max-width:700px)"), touch = matchMedia("(pointer: coarse)").matches;
+const afar = !/^(127\.0\.0\.1|localhost)$/.test(location.hostname), OPEN = `team office${afar ? " --phone" : ""}`; // on a phone, which came here through Tailscale
 const MONO = '"IBM Plex Mono",monospace', DISP = '"Bricolage Grotesque",sans-serif', TAU = Math.PI * 2;
 const C = Object.fromEntries(["bg", "surface", "ink", "muted", "line", "floor", "rug", "desk", "t0", "t1", "t2", "visor", "eye", "work", "post", "review", "alert", "idle", "accent"].map((k) => [k, getComputedStyle(document.documentElement).getPropertyValue("--" + k).trim()]));
 const RING = { working: C.work, "asking-lead": C.post, review: C.review, "awaiting-fix": C.idle, "broke-off": C.idle, waiting: C.idle, asking: C.alert, stuck: C.alert, reporting: C.work, idle: C.idle, arriving: C.idle };
 const rnd = (a, b) => a + Math.random() * (b - a), clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 /* ---------- who is where ---------- */
-const W = 1200, front = { id: "front", x: 10, y: 10, w: 1180, h: 170 };
-let H = 940, rooms = [], free = { id: "free", x: 0, y: 0, w: RW, h: RH }, loaded = false;
+// A computer shows the whole floor, two rooms in a row, and moves closer to a room. A phone shows the front office or one room at a time.
+let L = WIDE, W = 1200, EDGE = 10;
+const front = { id: "front", x: 10, y: 10, w: 1180, h: 170 }, tall = () => L === TALL;
+let H = 940, rooms = [], free = { id: "free", x: 0, y: 0, w: L.w, h: WIDE.h }, loaded = false;
 const agents = new Map(), known = new Map(); // rooms and agents that were here a moment ago, so that they move instead of jump
 let view = null, sel = { kind: "front" }, hover = null, here = "front", cameAt = -9999;
 const cam = { x: 0, y: 0, s: 1, h: H }, camTo = { ...cam }, // h is how high the picture is, so that a room always fills the width
@@ -18,9 +21,10 @@ const cam = { x: 0, y: 0, s: 1, h: H }, camTo = { ...cam }, // h is how high the
 
 const crew = (r) => [...agents.values()].filter((a) => a.room === r && !a.leaving), leadOf = (r) => crew(r).find((a) => a.role === "coordinator");
 const outFront = (a) => a.role === "coordinator" && calls(a) && view !== a.room.id;
-const seat = (r) => ({ x: 290 + (r.nr % 3) * 307, y: front.y + 98 + Math.floor(r.nr / 3) * 150 });
+const seat = (r) => (tall() ? { x: 52, y: front.y + 212 + r.nr * 150 } : { x: 290 + (r.nr % 3) * 307, y: front.y + 98 + Math.floor(r.nr / 3) * 150 });
+const card = (r) => { const p = seat(r); return { x: p.x + 58, y: p.y - 78, w: tall() ? 280 : 208, h: 130 }; }; // what the front office says about a team
 const inRoom = (r, [x, y]) => ({ x: r.x + x, y: r.y + y });
-const youAt = (r) => inRoom(r, r === front ? [90, 84] : YOUR_DESK), leadDesk = (r) => inRoom(r, LEAD), tableAt = (r) => inRoom(r, TABLE), coffeeAt = (r) => inRoom(r, COFFEE), door = (r) => ({ x: r.x + DOOR, y: r.y + r.h - 8 }), deskAt = (r, slot) => inRoom(r, deskIn(slot));
+const youAt = (r) => inRoom(r, r === front ? [90, tall() ? 70 : 84] : L.you), leadDesk = (r) => inRoom(r, L.lead), tableAt = (r) => inRoom(r, L.table), coffeeAt = (r) => inRoom(r, L.coffee(rowsOf(crew(r)))), door = (r) => ({ x: r.x + L.door, y: r.y + r.h - 8 }), deskAt = (r, slot) => inRoom(r, L.desk(slot));
 const lounges = (a) => /^(lounge|below)/.test(a.spot ?? "");
 
 function target(a) {
@@ -32,7 +36,7 @@ function target(a) {
 }
 const go = (a) => { const t = target(a); a.tx = t.x; a.ty = t.y; a.wanderAt = performance.now() + rnd(2500, 6000); if (reduce) { a.x = a.tx; a.y = a.ty; } };
 /** Give everyone in a room their place again, and send those there who had another one. */
-function settle(r) { const all = crew(r), was = all.map((a) => a.spot); place(all); all.forEach((a, i) => { if (a.spot !== was[i]) go(a); }); }
+function settle(r) { const all = crew(r), was = all.map((a) => String(a.at)); place(all, L); all.forEach((a, i) => { if (String(a.at) !== was[i]) go(a); }); }
 
 /** Take in what /state says, and set everyone in motion who has somewhere else to be. */
 function apply(state) {
@@ -62,26 +66,30 @@ function apply(state) {
   if (view !== null && view !== "free" && !rooms.some((r) => r.id === view)) goFront();
   loaded = true;
 }
-/** Two rooms in a row, one free, and higher ones when a team has more desks. True when anything moved. */
+/** Two rooms in a row, one free, and higher ones when a team has more desks. On a phone they are below each other. True when anything moved. */
 function layout() {
   const was = JSON.stringify([H, front.h, rooms.map((r) => [r.x, r.y, r.h])]), all = [...rooms, free];
-  front.h = 170 + Math.floor(Math.max(rooms.length - 1, 0) / 3) * 150;
-  let y = front.y + front.h + 10;
-  for (let i = 0; i < all.length; i += 2) {
-    const row = all.slice(i, i + 2), h = Math.max(...row.map((r) => (r === free ? RH : highOf(crew(r)))));
-    row.forEach((r, k) => Object.assign(r, { x: 10 + k * (RW + 10), y, w: RW, h })); y += h + 10;
+  Object.assign(front, { x: EDGE, y: EDGE, w: W - 2 * EDGE, h: tall() ? 135 + Math.max(rooms.length * 150, 60) : 170 + Math.floor(Math.max(rooms.length - 1, 0) / 3) * 150 });
+  const across = tall() ? 1 : 2, gap = tall() ? 30 : EDGE; let y = front.y + front.h + gap; // a phone shows one of them, without the edge of the next
+  for (let i = 0; i < all.length; i += across) {
+    const row = all.slice(i, i + across), h = Math.max(...row.map((r) => (r === free ? WIDE.h : highOf(crew(r), L))));
+    row.forEach((r, k) => Object.assign(r, { x: EDGE + k * (L.w + EDGE), y, w: L.w, h })); y += h + gap;
   }
   H = y; const changed = was !== JSON.stringify([H, front.h, rooms.map((r) => [r.x, r.y, r.h])]); if (changed) aim(); return changed;
 }
 function aim() {
-  const r = view === "free" ? free : rooms.find((x) => x.id === view), s = r ? W / (r.w + 40) : 1;
-  Object.assign(camTo, r ? { s, x: r.x - 20, y: r.y - 20, h: (r.h + 40) * s } : { s, x: 0, y: 0, h: H }); if (!loaded) Object.assign(cam, camTo);
+  const r = view === "free" ? free : rooms.find((x) => x.id === view), m = tall() ? EDGE : 20, s = r ? W / (r.w + 2 * m) : 1;
+  Object.assign(camTo, r ? { s, x: r.x - m, y: r.y - m, h: (r.h + 2 * m) * s } : { s, x: 0, y: 0, h: tall() ? front.h + 2 * EDGE : H }); if (!loaded) Object.assign(cam, camTo);
 }
 function zoomTo(id) {
   view = id; aim(); if (reduce) Object.assign(cam, camTo);
   const place = id === null || id === "free" ? "front" : id; if (here !== place) { here = place; cameAt = performance.now(); }
   for (const a of agents.values()) if (a.role === "coordinator") go(a);
-  $("back").hidden = id === null;
+}
+/** The screen became narrow or wide: other places for everyone, and they are there at once. */
+function fit() {
+  L = narrow.matches ? TALL : WIDE; W = tall() ? 412 : 1200; EDGE = tall() ? 6 : 10; document.body.classList.toggle("tall", tall());
+  for (const r of rooms) place(crew(r), L); layout(); aim(); Object.assign(cam, camTo); for (const a of agents.values()) { go(a); a.x = a.tx; a.y = a.ty; }
 }
 
 /* ---------- drawing ---------- */
@@ -141,13 +149,13 @@ function drawAgent(a, now) {
 }
 function label(a) {
   const strong = hover === a.id || (sel.kind === "agent" && sel.id === a.id); if (a.role === "checker" && !strong) return; // the one beside it already has its name
-  write(a.name, a.x, a.y + 31, `${strong ? 600 : 500} 10px ${MONO}`, C.ink, "center");
-  if (cam.s > 1.35 && a.role !== "checker") write(clip(says(a), 26), a.x, a.y + 40, "400 7.5px " + MONO, C.muted, "center");
+  write(a.name, a.x, a.y + 31, `${strong ? 600 : 500} ${L.type[0]}px ${MONO}`, C.ink, "center");
+  if ((tall() || cam.s > 1.35) && a.role !== "checker") write(clip(L.short[a.doing] && a.room.d.up ? L.short[a.doing] : says(a), 26), a.x, a.y + 40, `400 ${L.type[1]}px ${MONO}`, C.muted, "center");
 }
 function bubble(a, now) {
   if (now > a.bubbleUntil || !a.bubble || outFront(a)) return;
-  const board = a.boardUntil > now, t = clip(a.bubble, board ? 34 : 40), r = a.room; ctx.font = "400 9.5px " + MONO; const w = ctx.measureText(t).width + 14, x = board ? a.x + 16 : Math.max(r.x + 6, Math.min(a.x - w / 2, r.x + r.w - w - 6)), y = board ? a.y - 12 : Math.max(r.y + 4, a.y - 50);
-  box(x, y, w, 18, 6, C.surface, C.ink, 1); write(t, x + 7, y + 12.5, "400 9.5px " + MONO);
+  const board = a.boardUntil > now, t = clip(a.bubble, board ? 34 : 40), r = a.room, font = `400 ${L.type[2]}px ${MONO}`; ctx.font = font; const w = ctx.measureText(t).width + 14, x = board && !tall() ? a.x + 16 : Math.max(r.x + 6, Math.min(a.x - w / 2, r.x + r.w - w - 6)), y = board ? a.y - 12 : Math.max(r.y + 4, a.y - 50);
+  box(x, y, w, 18, 6, C.surface, C.ink, 1); write(t, x + 7, y + 12.5, font);
 }
 
 /* a desk with a computer. The screen is on while someone works there */
@@ -185,34 +193,37 @@ function drawYou(r, now) {
 }
 function drawFront(now) {
   const r = front; box(r.x, r.y, r.w, r.h, 10, C.rug, C.ink, 2.5); write("Front office", r.x + 14, r.y + 28, "700 16px " + DISP); drawYou(r, now);
-  if (loaded && !rooms.length) { write("No team is running.", 300, r.y + 70, "700 18px " + DISP); write("Go to a folder in your terminal and run `team up`. The team gets a room here.", 300, r.y + 96, "500 13px " + MONO, C.muted); }
+  const how = "Go to a folder in your terminal and run `team up`. The team gets a room here.", n = rooms.reduce((s, t) => s + t.d.asks.length, 0);
+  if (loaded && !rooms.length) { const [x, y] = tall() ? [r.x + 14, r.y + 146] : [300, r.y + 70]; write("No team is running.", x, y, "700 18px " + DISP); lines(how, tall() ? 46 : 99).forEach((l, i) => write(l, x, y + 26 + i * 18, "500 13px " + MONO, C.muted)); }
+  else if (loaded && tall()) write(n ? `${n} ${n === 1 ? "thing waits" : "things wait"} for you` : "Nothing waits for you", 158, r.y + 80, "500 13px " + MONO, n ? C.alert : C.muted);
   for (const t of rooms) {
-    const a = leadOf(t), p = seat(t), x = p.x + 58, y = p.y - 78, w = 208, h = 130, out = a && outFront(a), ask = a?.doing === "asking", d = t.d; chair(p);
+    const a = leadOf(t), p = seat(t), { x, y, w, h } = card(t), wide = tall() ? 34 : 24, out = a && outFront(a), ask = a?.doing === "asking", d = t.d; chair(p);
     box(x, y, w, h, 8, C.surface, ask ? C.alert : C.ink, ask ? 3 : 1.2);
     if (out) { ctx.fillStyle = C.surface; ctx.beginPath(); ctx.moveTo(x + 2, y + 42); ctx.lineTo(x - 10, y + 50); ctx.lineTo(x + 2, y + 58); ctx.fill(); ctx.beginPath(); ctx.moveTo(x, y + 42); ctx.lineTo(x - 10, y + 50); ctx.lineTo(x, y + 58); ctx.stroke(); }
-    write(clip(t.name, 21), x + 12, y + 23, "700 15px " + DISP); const small = "500 12px " + MONO, stuck = d.asks.length;
-    if (ask) { const mine = d.asks.filter((q) => q.who === a.name); write(mine.length > 1 ? `Has ${mine.length} things for you:` : "Asks you:", x + 12, y + 42, small, C.alert); lines(mine.at(-1).short, 24).slice(0, 4).forEach((l, i, all) => write(i === 3 && lines(mine.at(-1).short, 24).length > 4 ? clip(l + " …", 24) : l, x + 12, y + 61 + i * 17, "500 12.5px " + MONO)); continue; }
+    write(clip(t.name, wide - 3), x + 12, y + 23, "700 15px " + DISP); const small = "500 12px " + MONO, stuck = d.asks.length;
+    if (ask) { const mine = d.asks.filter((q) => q.who === a.name); write(mine.length > 1 ? `Has ${mine.length} things for you:` : "Asks you:", x + 12, y + 42, small, C.alert); lines(mine.at(-1).short, wide).slice(0, 4).forEach((l, i, all) => write(i === 3 && lines(mine.at(-1).short, wide).length > 4 ? clip(l + " …", wide) : l, x + 12, y + 61 + i * 17, "500 12.5px " + MONO)); continue; }
     const busy = d.agents.filter((q) => q.doing === "working" && q.role !== "checker").length;
     write(!d.up ? "Its program has stopped" : d.goal_state === "finished" ? "The goal is met" : d.paused ? "Paused" : d.goal ? `${busy} at work` : "No goal yet", x + 12, y + 42, small, d.up ? C.muted : C.alert);
-    write(d.total ? `${d.done}/${d.total} briefs done` : d.goal ? "no briefs yet" : "click to give it one", x + 12, y + 62, small, C.muted); box(x + 12, y + 71, w - 24, 7, 3.5, C.line, null); if (d.done) box(x + 12, y + 71, Math.max(8, (w - 24) * d.done / d.total), 7, 3.5, C.work, null);
+    write(d.total ? `${d.done}/${d.total} briefs done` : d.goal ? "no briefs yet" : "it waits for one from you", x + 12, y + 62, small, C.muted); box(x + 12, y + 71, w - 24, 7, 3.5, C.line, null); if (d.done) box(x + 12, y + 71, Math.max(8, (w - 24) * d.done / d.total), 7, 3.5, C.work, null);
     write(stuck ? "Someone needs you" : d.goal_state === "finished" ? "read its report" : "nothing for you", x + 12, y + 102, small, stuck ? C.alert : C.muted);
+    if (tall() && !stuck) write("go in ›", x + w - 12, y + 116, small, C.accent, "right");
   }
 }
 function drawRoom(r, now) {
   const over = view === null && mouse.on && roomAt(mouse) === r; ctx.save(); rr(r.x, r.y, r.w, r.h, 10); ctx.fillStyle = C.floor; ctx.fill();
   if (r === free) {
     ctx.setLineDash([8, 7]); ctx.lineWidth = over ? 3 : 2; ctx.strokeStyle = over ? C.ink : C.muted; ctx.stroke(); ctx.restore();
-    write("+", r.x + r.w / 2, r.y + r.h / 2, "700 46px " + DISP, C.muted, "center"); return write("Free room. Click to see how to start a team here.", r.x + r.w / 2, r.y + r.h / 2 + 34, "500 13px " + MONO, C.muted, "center");
+    write("+", r.x + r.w / 2, r.y + r.h / 2, "700 46px " + DISP, C.muted, "center"); return write("Free room. This is how you start a team here", r.x + r.w / 2, r.y + r.h / 2 + 34, "500 13px " + MONO, C.muted, "center");
   }
   ctx.clip(); ctx.fillStyle = C.line; for (let x = r.x + 22; x < r.x + r.w; x += 30) for (let y = r.y + 22; y < r.y + r.h; y += 30) ctx.fillRect(x, y, 1.5, 1.5); ctx.restore();
   rr(r.x, r.y, r.w, r.h, 10); ctx.lineWidth = view === r.id || over ? 4 : 2.5; ctx.strokeStyle = C.ink; ctx.stroke();
-  const small = "500 10px " + MONO, lx = r.x + r.w * 0.69, c = coffeeAt(r), t = tableAt(r), bx = r.x + r.w * 0.37, bw = r.w * 0.3;
-  box(lx, r.y + 230, r.w * 0.28, r.h - 240, 14, C.rug, null); write("LOUNGE", lx + 10, r.y + 242, small, C.muted);
+  const small = "500 10px " + MONO, c = coffeeAt(r), t = tableAt(r), [lx, ly, lw] = L.lounge(rowsOf(crew(r))), bx = r.x + L.board[0], by = r.y + L.board[1], bw = L.board[2];
+  box(r.x + lx, r.y + ly, lw, r.h - ly - (tall() ? 8 : 10), 14, C.rug, null); write("LOUNGE", r.x + lx + 10, r.y + ly + 12, small, C.muted);
   box(c.x - 11, c.y - 14, 22, 26, 4, C.desk); box(c.x - 6, c.y - 9, 12, 7, 2, C.visor, null); box(c.x - 4, c.y + 3, 8, 6, 1.5, C.surface); if (now < r.coffeeUntil) for (const k of [-5, 0, 5]) steam(c.x + k, c.y - 16, now, 14);
-  box(bx, r.y + 7, bw, 22, 4, C.visor, C.post, 1); ctx.fillStyle = C.eye; for (let n = 0; n < Math.min(r.d.posts.length, 8); n++) ctx.fillRect(bx + 8 + n * 20, r.y + 12 + n % 2 * 3, 13, 9); write("BOARD", bx + bw / 2, r.y + 42, small, C.muted, "center");
+  box(bx, by, bw, 22, 4, C.visor, C.post, 1); ctx.fillStyle = C.eye; for (let n = 0; n < Math.min(r.d.posts.length, 8); n++) ctx.fillRect(bx + 8 + n * 20, by + 5 + n % 2 * 3, 13, 9); write("BOARD", bx + bw / 2, by + 35, small, C.muted, "center");
   oval(t.x, t.y, 28, 17); ctx.fillStyle = C.desk; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = C.ink; ctx.stroke(); write("REVIEW", t.x, t.y + 3, "500 8px " + MONO, C.muted, "center"); r.d.tasks.filter((q) => q.state === "review").slice(0, 4).forEach((_, i) => box(t.x - 20 + i * 9, t.y - 13 + i % 2 * 2, 8, 10, 0.5, C.surface, C.ink, 1));
   drawYou(r, now); chair(leadDesk(r)); for (const a of crew(r)) if (worker(a)) chair(deskAt(r, a.slot));
-  const l = leadOf(r); if (l && outFront(l)) write("out front, for you", r.x + 74, r.y + 165, small, C.muted, "center");
+  const l = leadOf(r); if (l && outFront(l)) write("out front, for you", leadDesk(r).x + 4, leadDesk(r).y + 37, small, C.muted, "center");
   write(clip(r.name, 24), r.x + 14, r.y + 28, "700 16px " + DISP); write(clip(r.d.goal ?? "no goal yet", 32), r.x + 14, r.y + 43, "400 10.5px " + MONO, C.muted); write(!r.d.up ? "stopped" : `${r.d.done}/${r.d.total} briefs${r.d.paused ? " · paused" : ""}`, r.x + 14, r.y + 56, "400 10.5px " + MONO, r.d.up ? C.muted : C.alert);
 }
 function badge(r, now) {
@@ -262,7 +273,7 @@ function askCard(r, q) {
   };
   return `<section class="ask">${rich(q.text)}${(how[q.kind === "review" ? "plan" : q.kind] ?? how.question)()}${told(key)}</section>`;
 }
-const says = (a) => (!a.room.d.up ? "stopped" : a.waits && a.doing === "waiting" ? `waiting until ${new Date(a.waits.until).toTimeString().slice(0, 5)}` : SAYS[a.doing]);
+const says = (a) => (!a.room.d.up ? "stopped" : a.waits && a.doing === "waiting" ? `waiting until ${new Date(a.waits.until).toTimeString().slice(0, 5)}` : inWords(a.doing, WIDE));
 const pill = (a) => `<span class="pill ${a.room.d.up ? a.doing : "idle"}">${says(a)}</span>`;
 const goalForm = (r) => (r.d.up && (r.d.goal_state !== "active") ? form(`${r.id}/goal`, "goal", r.id, {}, "What do you want done? Say why, how you will know it is done, and what to leave alone", r.d.goal ? "Set the next goal" : "Set the goal") + told(`${r.id}/goal`) : told(`${r.id}/goal`));
 const down = (r) => (r.d.up ? "" : '<p class="said bad">The program that runs this team has stopped. Nothing is lost: run <code>team up</code> in its folder.</p>');
@@ -280,7 +291,7 @@ function panel() {
       ${a.role === "checker" ? "" : `<h3>Its latest posts</h3>${list(r.d.posts.filter((p) => p.author === a.name).slice(-4).reverse().map((p) => `<time>${clock(p.at)}</time>${rich(clip(p.text, 600))}`))}`}
       ${r.d.up ? `${a.role === "checker" || a.doing === "arriving" ? "" : form(key, "tell", r.id, { agent: a.name }, `Say something to ${a.name}. It hears you at its next step`, "Send")}${told(key)}<h3>Everything it did</h3><div class="actions">${button("Open its session", "open", r.id, { agent: a.name, key })}</div>` : ""}`;
   }
-  if (sel.kind === "free") return `<h2>Free room</h2><p>In your terminal, go to a folder, new or existing, and start a team:</p><pre>mkdir my-project &amp;&amp; cd my-project\nteam up</pre><p>Its room shows up here by itself. Then click it to say what you want done.</p>`;
+  if (sel.kind === "free") return `<h2>Free room</h2><p>In your terminal, go to a folder, new or existing, and start a team:</p><pre>mkdir my-project &amp;&amp; cd my-project\nteam up</pre><p>Its room shows up here by itself. Then go in and say what you want done.</p>`;
   const r = rooms.find((x) => x.id === sel.id);
   if (sel.kind === "board" && r) return `<h2>Board</h2><p class="where">${esc(r.name)}, newest first. <code>team board</code> opens the board itself, with its threads.</p>${list([...r.d.posts].reverse().map(post))}`;
   if ((sel.kind === "room" || sel.kind === "you") && r) {
@@ -298,8 +309,9 @@ function panel() {
 /** Change a part of the page only when it is different, and keep what the person is typing, where they are, and what they opened. */
 const shown = new Map(), drafts = new Map(), opened = new Set();
 function put(id, html) {
-  if (shown.get(id) === html) return; shown.set(id, html);
-  const el = $(id), at = document.activeElement, inside = el.contains(at), key = inside && at.closest("[data-key]")?.dataset.key, typing = at.tagName === "TEXTAREA" && [at.selectionStart, at.selectionEnd], which = inside && at.dataset.id, top = el.scrollTop;
+  if (shown.get(id) === html) return;
+  const el = $(id), at = document.activeElement, inside = el.contains(at), key = inside && at.closest("[data-key]")?.dataset.key, typing = at.tagName === "TEXTAREA" && [at.selectionStart, at.selectionEnd]; if (touch && inside && typing) return; // a phone closes its keyboard when the field goes, so the news waits until they are done
+  shown.set(id, html); const which = inside && at.dataset.id, top = el.scrollTop;
   el.innerHTML = html; el.scrollTop = top;
   for (const f of el.querySelectorAll("form[data-key]")) f.elements.text.value = drafts.get(f.dataset.key) ?? "";
   for (const d of el.querySelectorAll("details[data-open]")) d.open = opened.has(d.dataset.open);
@@ -307,9 +319,10 @@ function put(id, html) {
   else if (which) [...el.querySelectorAll("[data-id]")].find((b) => b.dataset.id === which)?.focus();
 }
 function refresh() {
-  const all = rooms.filter((r) => r.d.up).flatMap((r) => r.d.agents), n = rooms.reduce((s, r) => s + r.d.asks.length, 0), stat = (v, t, c = "") => `<div class="stat ${c}"><b>${v}</b>${t}</div>`;
-  put("stats", stat(rooms.length, rooms.length === 1 ? "team" : "teams") + stat(all.filter((a) => a.doing === "working").length, "at work") + stat(all.filter((a) => a.doing === "idle").length, "resting") + stat(n, "waiting for you", n ? "alert" : ""));
-  document.title = `${n ? `(${n}) ` : ""}Agent office`; put("panel", panel());
+  const deep = tall() && view !== null && sel.kind !== "room", all = rooms.filter((r) => r.d.up).flatMap((r) => r.d.agents), n = rooms.reduce((s, r) => s + r.d.asks.length, 0), stat = (v, t) => `<div class="stat"><b>${v}</b>${t}</div>`;
+  put("stats", stat(rooms.length, rooms.length === 1 ? "team" : "teams") + stat(all.filter((a) => a.doing === "working").length, "at work") + stat(all.filter((a) => a.doing === "idle").length, "resting") + (n ? `<button type="button" class="stat alert"><b>${n}</b>waiting for you</button>` : stat(n, "waiting for you")));
+  $("back").hidden = view === null && !(tall() && sel.kind !== "front"); $("back").textContent = `Back to the ${deep ? "room" : "front office"}`;
+  keep(); document.title = `${n ? `(${n}) ` : ""}Agent office`; put("panel", panel());
   put("roster", rooms.map((r) => `<div class="row"><span class="rn">${esc(r.name)}</span>${crew(r).map((a) => `<button type="button" data-id="${esc(a.id)}" aria-pressed="${sel.kind === "agent" && sel.id === a.id}"><i class="g ${r.d.up ? a.doing : "idle"}"></i>${esc(a.name)}</button>`).join("")}</div>`).join("") || '<p class="where">nobody</p>');
   const posts = rooms.flatMap((r) => r.d.posts.map((p) => ({ ...p, room: r.name }))).sort((p, q) => q.at - p.at).slice(0, 14);
   put("feed", posts.map((p) => `<li><span class="who${p.author === "you" ? " you" : ""}">${clock(p.at)} ${esc(p.author)}</span>${rich(clip(p.text, 320))}<span class="rm">${esc(p.room)}</span></li>`).join("") || "<li>Nothing yet</li>");
@@ -319,7 +332,7 @@ function refresh() {
 let key = null; try { key = localStorage.getItem("office-key"); } catch { /* this browser keeps nothing, so the link is needed each time */ }
 const notice = (t) => { $("notice").textContent = t; $("notice").hidden = !t; };
 async function ask(path, body = {}) {
-  const r = await fetch(path, { method: "POST", headers: key ? { "x-office-key": key } : {}, body: JSON.stringify(body) }), j = await r.json();
+  const r = await fetch(path, { method: "POST", headers: key ? { "x-office-key": key } : {}, body: JSON.stringify(body), signal: path === "/state" ? AbortSignal.timeout(15000) : undefined }), j = await r.json();
   if (!r.ok) throw Object.assign(new Error(j.error), { status: r.status }); return j;
 }
 async function signIn() {
@@ -330,10 +343,14 @@ let timer;
 async function update() {
   clearTimeout(timer);
   try { apply(await ask("/state")); notice(""); refresh(); }
-  catch (e) { notice(e.status === 401 ? "This browser is not signed in to the office. Run `team office` in your terminal and open the link it prints." : e.status ? `The office could not look at your teams: ${e.message}` : "The office has closed. Your teams go on without it. Run `team office` to open it again."); }
-  timer = setTimeout(update, document.hidden ? 8000 : 1500);
+  catch (e) { notice(e.status === 401 ? `This ${afar ? "device" : "browser"} is not signed in to the office. Run \`${OPEN}\` in your terminal and ${afar ? `scan the code or open the link that it shows${standalone ? ", then put the page on your home screen again" : ""}` : "open the link it prints"}.` : e.status ? `The office could not look at your teams: ${e.message}` : afar ? "This device cannot reach the office. Is your computer awake, and is Tailscale on, here and there? If the office was closed, run `team office` to open it again." : "The office has closed. Your teams go on without it. Run `team office` to open it again."); }
+  timer = setTimeout(update, document.hidden ? 8000 : afar ? 3000 : 1500);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) update(); });
+/** An iPhone keeps what a page on the home screen knows apart from the browser, so that page has to sign in by itself. It opens at the address that this page has now, so that gets a new code. */
+const standalone = navigator.standalone === true; let coded = false;
+function keep() { put("keep", !afar || standalone || navigator.standalone === undefined || !key ? "" : coded ? "<p>Now choose Share, and then Add to Home Screen. Open it from there within five minutes, and it stays signed in.</p>" : '<button type="button">Put this on your home screen</button>'); }
+$("keep").addEventListener("click", async (e) => { if (!e.target.closest("button")) return; try { history.replaceState(null, "", `/#${(await ask("/code")).code}`); coded = true; keep(); } catch (x) { notice(`That did not work: ${x.message}.`); } });
 /** Something the person clicked or wrote. What the team says to it is shown next to where they did it. */
 async function act(el, args) {
   const { act: cmd, room, key: at } = el.dataset, buttons = el.tagName === "FORM" ? [...el.querySelectorAll("button")] : [el]; buttons.forEach((b) => (b.disabled = true));
@@ -343,33 +360,38 @@ async function act(el, args) {
     if (cmd === "open") { if (!/^https?:\/\//.test(text)) { tab?.close(); said.set(at, { text: `Its session: ${text}` }); } else if (tab) { tab.opener = null; tab.location = text; } else said.set(at, { text: `Your browser blocked the page: ${text}` }); }
     else { drafts.delete(at); said.set(at, { text }); }
   } catch (e) { tab?.close(); said.set(at, { text: e.message, bad: true }); }
-  buttons.forEach((b) => (b.disabled = false)); shown.delete("panel"); refresh(); update();
+  buttons.forEach((b) => (b.disabled = false)); done(); shown.delete("panel"); refresh(); update();
 }
 $("panel").addEventListener("input", (e) => { const f = e.target.closest("form[data-key]"); if (f) drafts.set(f.dataset.key, e.target.value); });
 $("panel").addEventListener("toggle", (e) => { const k = e.target.dataset?.open; if (k) opened[e.target.open ? "add" : "delete"](k); }, true);
 const given = (d) => ({ id: Number(d.id) || undefined, agent: d.agent, text: d.text });
 $("panel").addEventListener("submit", (e) => { e.preventDefault(); const f = e.target, text = f.elements.text.value.trim(); if (text) act(f, { ...given(f.dataset), text }); else f.elements.text.focus(); });
-$("panel").addEventListener("click", (e) => { const g = e.target.closest("[data-go]"), b = e.target.closest("button[data-act]"); if (g) { zoomTo(g.dataset.go); choose({ kind: "room", id: g.dataset.go }); } else if (b) act(b, given(b.dataset)); });
+$("panel").addEventListener("click", (e) => { const g = e.target.closest("[data-go]"), b = e.target.closest("button[data-act]"); if (g) goIn(g.dataset.go); else if (b) act(b, given(b.dataset)); });
 
 /* ---------- moving around ---------- */
-const choose = (s) => { sel = s; $("panel").scrollTop = 0; refresh(); };
-const goFront = () => { zoomTo(null); choose({ kind: "front" }); };
+/** On a phone the keyboard goes when they are done with a field, and what they asked for is brought into view. */
+const done = () => { if (touch && document.activeElement?.tagName === "TEXTAREA") document.activeElement.blur(); };
+const bring = (el) => { if (tall()) el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }); }, stage = document.querySelector(".stage");
+const choose = (s) => { done(); sel = s; $("panel").scrollTop = 0; refresh(); if (s.kind === "agent" || s.kind === "board") bring($("panel")); };
+const goFront = () => { zoomTo(null); choose({ kind: "front" }); }, goIn = (id) => { zoomTo(id); choose({ kind: "room", id }); bring(stage); };
+narrow.addEventListener("change", () => { fit(); refresh(); });
 const within = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h, roomAt = (p) => [...rooms, free].find((r) => within(p, r));
 const world = (e) => { const b = cv.getBoundingClientRect(); return { x: (e.clientX - b.left) * W / b.width / cam.s + cam.x, y: (e.clientY - b.top) * cam.h / b.height / cam.s + cam.y }; };
-function agentAt(p) { let hit = null, best = 1; for (const a of agents.values()) { const small = a.role === "checker", d = Math.hypot(a.x - p.x, a.y + (small ? 2 : -4) - p.y) / (small ? 11 : 22); if (d < best) { best = d; hit = a; } } return hit; }
-cv.addEventListener("mousemove", (e) => { Object.assign(mouse, world(e), { on: true }); hover = agentAt(mouse)?.id ?? null; cv.style.cursor = hover || roomAt(mouse) || (view === null && within(mouse, front)) ? "pointer" : "default"; });
+function agentAt(p) { let hit = null, best = 1; for (const a of agents.values()) { const small = a.role === "checker", d = Math.hypot(a.x - p.x, a.y + (small ? 2 : -4) - p.y) / ((small ? 11 : 22) * (tall() ? 1.4 : 1)); if (d < best) { best = d; hit = a; } } return hit; }
+if (!touch) cv.addEventListener("mousemove", (e) => { Object.assign(mouse, world(e), { on: true }); hover = agentAt(mouse)?.id ?? null; cv.style.cursor = hover || roomAt(mouse) || (view === null && within(mouse, front)) ? "pointer" : "default"; });
 cv.addEventListener("mouseleave", () => { mouse.on = false; hover = null; });
 cv.addEventListener("click", (e) => {
   const p = world(e), a = agentAt(p), r = roomAt(p); if (a) { a.hopAt = performance.now(); if (view !== a.room.id && !outFront(a)) zoomTo(a.room.id); return choose({ kind: "agent", id: a.id }); }
-  if (view === null && within(p, front)) { const t = rooms.find((x) => { const s = seat(x); return p.x > s.x + 50 && p.x < s.x + 268 && p.y > s.y - 80 && p.y < s.y + 54; }); return choose(t ? { kind: "room", id: t.id } : { kind: "front" }); }
+  if (view === null && within(p, front)) { const t = rooms.find((x) => within(p, card(x))); if (tall()) { if (t && !t.d.asks.length) goIn(t.id); else bring($("panel")); return; } return choose(t ? { kind: "room", id: t.id } : { kind: "front" }); }
   if (!r) return goFront(); if (view !== r.id) { zoomTo(r.id); return choose(r === free ? { kind: "free" } : { kind: "room", id: r.id }); } if (r === free) return;
-  const c = coffeeAt(r), rel = { x: p.x - r.x, y: p.y - r.y };
+  const c = coffeeAt(r), [bx, by, bw] = L.board;
   if (Math.abs(p.x - c.x) < 18 && Math.abs(p.y - c.y) < 22) { r.coffeeUntil = performance.now() + 7000; for (const x of crew(r)) if (lounges(x)) go(x); }
-  choose({ kind: rel.y < 48 && rel.x > r.w * 0.35 && rel.x < r.w * 0.69 ? "board" : "room", id: r.id });
+  choose({ kind: within(p, { x: r.x + bx - 10, y: r.y + by - 7, w: bw + 20, h: 48 }) ? "board" : "room", id: r.id });
 });
-$("back").addEventListener("click", goFront);
+$("back").addEventListener("click", () => { if (tall() && view !== null && sel.kind !== "room") choose({ kind: "room", id: view }); else goFront(); bring(stage); });
+$("stats").addEventListener("click", (e) => { if (e.target.closest("button")) { goFront(); bring($("panel")); } });
 addEventListener("keydown", (e) => { if (e.key === "Escape") { if (document.activeElement?.tagName === "TEXTAREA") document.activeElement.blur(); else goFront(); } });
 $("roster").addEventListener("click", (e) => { const a = agents.get(e.target.closest("button")?.dataset.id); if (!a) return; a.hopAt = performance.now(); zoomTo(a.room.id); choose({ kind: "agent", id: a.id }); });
 addEventListener("hashchange", async () => { await signIn(); update(); });
 
-requestAnimationFrame(frame); await signIn(); update();
+fit(); requestAnimationFrame(frame); await signIn(); update();

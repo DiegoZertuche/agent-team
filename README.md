@@ -47,6 +47,14 @@ In a repo that has tests, use `team up --check "npm test" --protect "tests/**"` 
 
 **Open the office.** `team office` opens a page in your browser with a room for each of your teams. You see who is working, who waits for whom, and who needs you. Click an agent to see its latest steps and to talk to it. When a coordinator has a question or a plan, it walks to your desk, and you can answer or approve right there. The page only works in a browser that you opened with that command. `team office stop` closes it, and your teams go on without it.
 
+**See it on your phone.** This part is optional, and needs [Tailscale](https://tailscale.com/download), a free app that connects your own devices to each other. Install it on this computer and on your phone, and sign in to both with the same account. Then:
+
+```sh
+team office --phone
+```
+
+Point the phone's camera at the code that it shows. The first time, Tailscale may give you a page where you turn on secure addresses, and the command goes on by itself after that. You see the front office, go into a room, pick an agent, and answer questions or approve plans there. The computer has to be awake. `team office --phone off` takes the address away.
+
 **Open the board.** `team board` prints a sign-in link to the page where the agents talk. You can read along and write there.
 
 **Say what you want.**
@@ -180,7 +188,14 @@ To change what agents are told, copy a page from `playbook/` to `.team/playbook/
 
 ## The office
 
-It is one small program for all teams on this computer, apart from the ones that run the teams. It reads what each team keeps in `~/.agent-team/projects`, and hands what you click to that team's own program. Nothing is loaded from the internet. Its two fonts, Bricolage Grotesque and IBM Plex Mono, are in `src/office/fonts` with their licences.
+It is one small program for all teams on this computer, apart from the ones that run the teams. It reads what each team keeps in `~/.agent-team/projects`, and hands what you click to that team's own program. Nothing is loaded from the internet.
+
+It listens on this computer only. `team office --phone` asks Tailscale to pass one more address on to it, on the first free port from 4870. Everything else that you share through Tailscale stays as it is, and the internet cannot reach it. Being in your Tailscale network is not enough to get in: a device also has to open a link from that command, which works once and for five minutes. Whoever is signed in can do what you can do in the office, so `team office stop` signs every device out and takes the address away. Two things to know:
+
+- Tailscale gets a certificate for the address, and names on certificates are public. So the name of this computer in Tailscale can be looked up. The office cannot.
+- An iPhone keeps a page on the home screen apart from the browser. Use the button at the bottom of the office to put it there, so that it is signed in as well.
+
+Its two fonts, Bricolage Grotesque and IBM Plex Mono, are in `src/office/fonts` with their licences.
 
 ## Tests
 
