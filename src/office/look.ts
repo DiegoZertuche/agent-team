@@ -4,8 +4,8 @@ import type { Agent, Task } from "../core/types.ts";
 type Post = { id: string; thread: string; author: string; text: string; at: number };
 /** Where someone is in the office.
  *  asking: has something for the person. stuck: needs the person in its own session, or its session failed. reporting: the goal is met.
- *  asking-lead: waits for whoever gave it the work. review: its work is being looked at. */
-export type Doing = "arriving" | "working" | "idle" | "review" | "asking-lead" | "asking" | "stuck" | "reporting";
+ *  asking-lead: waits for whoever gave it the work. review: its work is being looked at. awaiting-fix: sent work back, and looks at it again once it is fixed. */
+export type Doing = "arriving" | "working" | "idle" | "review" | "awaiting-fix" | "asking-lead" | "asking" | "stuck" | "reporting";
 /** What the person can do about something. plan, review: approve, or say what to change. question: answer. session: go there. restart, resume: one click. board: write in the thread. */
 export type AskKind = "plan" | "review" | "question" | "session" | "restart" | "resume" | "board";
 
@@ -26,10 +26,10 @@ export function look(store: Store) {
   }
 
   const agent = (a: Agent) => {
-    const task = tasks.find((t) => t.holder === a.name && ["working", "blocked", "review"].includes(t.state)) ?? tasks.find((t) => t.reviewer === a.name && t.state === "review");
+    const task = tasks.find((t) => t.holder === a.name && ["working", "blocked", "review"].includes(t.state)) ?? tasks.find((t) => t.reviewer === a.name && t.state === "review") ?? tasks.find((t) => t.reviewer === a.name && t.state !== "done");
     const busy = store.get("activity:" + a.name) === "busy", question = busy ? "" : unanswered(a, task, posts);
     const doing: Doing = asks.some((q) => q.who === a.name) ? (a.role === "coordinator" ? "asking" : "stuck") : ["failed", "unguarded"].includes(a.state) ? "stuck" : a.state !== "active" ? "arriving"
-      : busy ? "working" : a.role === "coordinator" && goal_state === "finished" ? "reporting" : question ? "asking-lead" : task?.state === "review" && task.holder === a.name ? "review" : "idle";
+      : busy ? "working" : a.role === "coordinator" && goal_state === "finished" ? "reporting" : question ? "asking-lead" : task?.state === "review" && task.holder === a.name ? "review" : task && task.reviewer === a.name && task.state !== "review" ? "awaiting-fix" : "idle";
     return { name: a.name, role: a.role, watches: a.watches, state: a.state, doing, question, steps: steps.get(a.name) ?? [], task: task && { id: task.id, title: task.title, state: task.state, body: cut(task.body, LONG), files: task.files } };
   };
   return {

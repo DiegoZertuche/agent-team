@@ -19,7 +19,11 @@ test("everyone is where their work is", async () => {
 test("finished work waits at the review table, with whoever looks at it", async () => {
   const x = await running(); x.t.brief(lead, B("one", { verify: true })); await x.runner.tick(); x.repo.changed = ["a.ts"]; x.repo.head = "beef"; await x.t.done(e1, 1, "ok");
   for (let i = 0; i < 4; i++) await x.runner.tick(); assert.equal(doing(x)["engineer-1"], "review"); x.engine.of("verifier-1").status.state = "busy"; await x.runner.tick(); assert.equal(doing(x)["verifier-1"], "working");
-  assert.equal(look(x.store).agents.find((a) => a.name === "verifier-1")!.task!.title, "one");
+  const v = () => look(x.store).agents.find((a) => a.name === "verifier-1")!; assert.equal(v().task!.title, "one");
+  // It sent the work back, and stays to look at it again. So it is not just resting.
+  await x.t.fail({ name: "verifier-1", role: "verifier" }, 1, "it breaks on an empty file"); await x.runner.tick(); assert.equal(doing(x)["verifier-1"], "working"); x.engine.of("verifier-1").status.state = "idle"; x.store.set("activity:verifier-1", "idle");
+  assert.deepEqual([v().doing, v().task!.title, v().task!.state], ["awaiting-fix", "one", "working"]); assert.notEqual(doing(x)["engineer-1"], "review");
+  await x.t.done(e1, 1, "fixed"); assert.deepEqual([v().doing, v().task!.state], ["idle", "review"]);
 });
 test("what waits for the person is with the agent it is about, and says what kind of answer it takes", async () => {
   const x = await running(); await x.t.ask(lead, "which region?"); await x.t.plan(lead, { briefs: [1, 2].map((n) => ({ key: "k" + n, role: "engineer" as const, title: "t" + n, done: "it works", files: ["a.ts"] })) });

@@ -12,7 +12,7 @@ export type Room = Look & { id: string; name: string; up: boolean };
 /** What the person can do from the page, and what each of these takes. */
 const ACTS: Record<string, string[]> = { answer: ["id", "text"], tell: ["agent", "text"], goal: ["text"], open: ["agent"], retry: ["agent"], pause: [], resume: [] };
 const FILES: Record<string, [string, string]> = {
-  "/": ["page.html", "text/html; charset=utf-8"], "/office.css": ["office.css", "text/css; charset=utf-8"], "/office.js": ["office.js", "text/javascript; charset=utf-8"],
+  "/": ["page.html", "text/html; charset=utf-8"], "/office.css": ["office.css", "text/css; charset=utf-8"], "/office.js": ["office.js", "text/javascript; charset=utf-8"], "/places.js": ["places.js", "text/javascript; charset=utf-8"],
   ...Object.fromEntries(readdirSync(join(import.meta.dirname, "fonts")).filter((f) => f.endsWith(".woff2")).map((f) => [`/fonts/${f}`, [`fonts/${f}`, "font/woff2"]])),
 };
 /** The page shows text that agents wrote, and some of that comes from the web. So it may run and load only what is served here. */

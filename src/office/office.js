@@ -1,15 +1,15 @@
 /* The page of the office. The top half draws the floor, and the bottom half is the panel, the lists and what the person clicks.
    All of it comes from /state, which says where everyone is. Nothing here is made up, except for how they walk and fidget. */
+import { calls, COFFEE, DOOR, deskAt as deskIn, highOf, LEAD, place, rests, RH, RW, SAYS, TABLE, worker, YOUR_DESK } from "./places.js";
 const $ = (id) => document.getElementById(id), cv = $("floor"), ctx = cv.getContext("2d");
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const MONO = '"IBM Plex Mono",monospace', DISP = '"Bricolage Grotesque",sans-serif', TAU = Math.PI * 2;
 const C = Object.fromEntries(["bg", "surface", "ink", "muted", "line", "floor", "rug", "desk", "t0", "t1", "t2", "visor", "eye", "work", "post", "review", "alert", "idle", "accent"].map((k) => [k, getComputedStyle(document.documentElement).getPropertyValue("--" + k).trim()]));
-const RING = { working: C.work, "asking-lead": C.post, review: C.review, asking: C.alert, stuck: C.alert, reporting: C.work, idle: C.idle, arriving: C.idle };
-const SAYS = { working: "working", "asking-lead": "waiting for a colleague", review: "being checked", asking: "needs you", stuck: "needs you", reporting: "the goal is met", idle: "resting", arriving: "starting" };
+const RING = { working: C.work, "asking-lead": C.post, review: C.review, "awaiting-fix": C.idle, asking: C.alert, stuck: C.alert, reporting: C.work, idle: C.idle, arriving: C.idle };
 const rnd = (a, b) => a + Math.random() * (b - a), clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 /* ---------- who is where ---------- */
-const W = 1200, RW = 585, RH = 365, front = { id: "front", x: 10, y: 10, w: 1180, h: 170 };
+const W = 1200, front = { id: "front", x: 10, y: 10, w: 1180, h: 170 };
 let H = 940, rooms = [], free = { id: "free", x: 0, y: 0, w: RW, h: RH }, loaded = false;
 const agents = new Map(), known = new Map(); // rooms and agents that were here a moment ago, so that they move instead of jump
 let view = null, sel = { kind: "front" }, hover = null, here = "front", cameAt = -9999;
@@ -17,32 +17,22 @@ const cam = { x: 0, y: 0, s: 1, h: H }, camTo = { ...cam }, // h is how high the
    mouse = { x: -999, y: -999, on: false };
 
 const crew = (r) => [...agents.values()].filter((a) => a.room === r && !a.leaving), leadOf = (r) => crew(r).find((a) => a.role === "coordinator");
-const worker = (a) => a.role === "researcher" || a.role === "engineer";
-const calls = (a) => a.doing === "asking" || a.doing === "reporting"; // a coordinator that has something for the person walks to them
 const outFront = (a) => a.role === "coordinator" && calls(a) && view !== a.room.id;
 const seat = (r) => ({ x: 290 + (r.nr % 3) * 307, y: front.y + 98 + Math.floor(r.nr / 3) * 150 });
-const youAt = (r) => (r === front ? { x: front.x + 90, y: front.y + 84 } : { x: r.x + r.w * 0.86, y: r.y + 46 });
-const leadDesk = (r) => ({ x: r.x + 70, y: r.y + 128 }), tableAt = (r) => ({ x: r.x + r.w * 0.84, y: r.y + 204 }), coffeeAt = (r) => ({ x: r.x + r.w * 0.945, y: r.y + 248 }), door = (r) => ({ x: r.x + r.w * 0.62, y: r.y + r.h - 8 });
-const deskAt = (r, slot) => ({ x: r.x + 70 + (slot % 3) * 134.5, y: r.y + 226 + Math.floor(slot / 3) * 80 });
-/** Places to rest, far enough apart to read the names. A big team spreads out below. */
-const couch = (r, n) => ({ x: r.x + r.w * (n % 2 ? 0.875 : 0.755) + rnd(-4, 4), y: r.y + 272 + Math.floor(n / 2) * 44 + rnd(-2, 2) });
-const inLine = (a, test) => crew(a.room).filter(test).indexOf(a);
+const inRoom = (r, [x, y]) => ({ x: r.x + x, y: r.y + y });
+const youAt = (r) => inRoom(r, r === front ? [90, 84] : YOUR_DESK), leadDesk = (r) => inRoom(r, LEAD), tableAt = (r) => inRoom(r, TABLE), coffeeAt = (r) => inRoom(r, COFFEE), door = (r) => ({ x: r.x + DOOR, y: r.y + r.h - 8 }), deskAt = (r, slot) => inRoom(r, deskIn(slot));
+const lounges = (a) => /^(lounge|below)/.test(a.spot ?? "");
 
 function target(a) {
-  const r = a.room;
+  const r = a.room, p = inRoom(r, a.at);
   if (a.leaving) return door(r);
   if (outFront(a)) return seat(r);
-  if (a.role === "checker") { const w = agents.get(`${r.id}/${a.watches}`), d = w && worker(w) ? deskAt(r, w.slot) : leadDesk(r); return { x: d.x - 31, y: d.y - 5 }; }
-  if (a.role === "coordinator" && calls(a)) return { x: youAt(r).x - 28, y: r.y + 124 };
-  if (a.role === "verifier") { const t = tableAt(r); return { x: t.x + 50, y: t.y - 14 + inLine(a, (x) => x.role === "verifier") * 30 }; }
-  if (a.boardUntil > performance.now()) return { x: r.x + r.w * 0.4 + inLine(a, (x) => x.boardUntil > performance.now()) * 40, y: r.y + 66 };
-  if (a.role === "coordinator") return leadDesk(r);
-  if (a.doing === "asking-lead") return { x: r.x + 172 + inLine(a, (x) => x.doing === "asking-lead") * 74, y: r.y + 140 };
-  if (a.doing === "review") { const t = tableAt(r), n = inLine(a, (x) => x.doing === "review"); return { x: t.x - 50 - (n % 2) * 32, y: t.y - 12 + n * 13 }; }
-  if (a.doing === "idle") return performance.now() < r.coffeeUntil ? { x: coffeeAt(r).x - rnd(26, 80), y: coffeeAt(r).y + rnd(6, 40) } : couch(r, inLine(a, (x) => x.doing === "idle" && worker(x)));
-  return deskAt(r, a.slot);
+  if (!lounges(a)) return p;
+  return performance.now() < r.coffeeUntil ? { x: coffeeAt(r).x - rnd(26, 80), y: coffeeAt(r).y + rnd(6, 40) } : { x: p.x + rnd(-1.5, 1.5), y: p.y + rnd(-1.5, 1.5) };
 }
 const go = (a) => { const t = target(a); a.tx = t.x; a.ty = t.y; a.wanderAt = performance.now() + rnd(2500, 6000); if (reduce) { a.x = a.tx; a.y = a.ty; } };
+/** Give everyone in a room their place again, and send those there who had another one. */
+function settle(r) { const all = crew(r), was = all.map((a) => a.spot); place(all); all.forEach((a, i) => { if (a.spot !== was[i]) go(a); }); }
 
 /** Take in what /state says, and set everyone in motion who has somewhere else to be. */
 function apply(state) {
@@ -53,23 +43,22 @@ function apply(state) {
     for (const a of agents.values()) if (a.room === r && !names.has(a.name) && !a.leaving) { a.leaving = true; go(a); }
     r.d.agents.forEach((d, i) => {
       const id = `${r.id}/${d.name}`; let a = agents.get(id);
-      if (!a || a.leaving) { a = { id, room: r, isNew: true, idx: i, phase: Math.random() * 6, hopAt: -9999, head: i % 3, tone: i % 3, slot: -1, boardUntil: 0, bubbleUntil: 0, bubble: "", x: 0, y: 0 }; agents.set(id, a); }
-      a.moved = a.doing !== d.doing; Object.assign(a, d);
-      if (worker(a) && a.slot < 0) { const taken = new Set(crew(r).map((x) => x.slot)); a.slot = 0; while (taken.has(a.slot)) a.slot++; }
+      if (!a || a.leaving) { a = { id, room: r, isNew: true, idx: i, phase: Math.random() * 6, hopAt: -9999, head: i % 3, tone: i % 3, boardUntil: 0, bubbleUntil: 0, bubble: "", x: 0, y: 0 }; agents.set(id, a); }
+      Object.assign(a, d);
     });
   }
   for (const a of agents.values()) if (!rooms.includes(a.room)) agents.delete(a.id);
-  const moved = layout();
   for (const r of rooms) {
     // Only what was said since the last look is news. At the first look nobody runs to the board.
     const lines = [...r.d.posts.map((p) => ({ ...p, key: p.id })), ...r.d.notes.map((n) => ({ ...n, key: "note" + n.id, author: n.by, text: `to ${n.to}: ${n.text}`, note: true }))];
     for (const p of r.seen ? lines.filter((p) => !r.seen.has(p.key)) : []) {
       const a = agents.get(`${r.id}/${p.author}`); if (!a) continue;
-      a.bubble = p.text.replace(/\s+/g, " "); a.bubbleUntil = now + 6500; if (!p.note && !calls(a)) { a.boardUntil = now + 4000; a.moved = true; }
+      a.bubble = p.text.replace(/\s+/g, " "); a.bubbleUntil = now + 6500; if (!p.note && !calls(a)) a.boardUntil = now + 4000;
     }
-    r.seen = new Set(lines.map((p) => p.key));
+    r.seen = new Set(lines.map((p) => p.key)); settle(r);
   }
-  for (const a of agents.values()) if (moved || a.isNew || a.moved) { const first = a.isNew; a.isNew = false; if (first) Object.assign(a, loaded ? door(a.room) : target(a)); go(a); }
+  const moved = layout();
+  for (const a of agents.values()) if (moved || a.isNew) { if (a.isNew) Object.assign(a, loaded ? door(a.room) : target(a), { isNew: false }); go(a); }
   if (view !== null && view !== "free" && !rooms.some((r) => r.id === view)) goFront();
   loaded = true;
 }
@@ -79,7 +68,7 @@ function layout() {
   front.h = 170 + Math.floor(Math.max(rooms.length - 1, 0) / 3) * 150;
   let y = front.y + front.h + 10;
   for (let i = 0; i < all.length; i += 2) {
-    const row = all.slice(i, i + 2), h = Math.max(...row.map((r) => RH + Math.max(0, Math.floor(Math.max(...(r === free ? [0] : crew(r).map((a) => a.slot))) / 3) - 1) * 80));
+    const row = all.slice(i, i + 2), h = Math.max(...row.map((r) => (r === free ? RH : highOf(crew(r)))));
     row.forEach((r, k) => Object.assign(r, { x: 10 + k * (RW + 10), y, w: RW, h })); y += h + 10;
   }
   H = y; const changed = was !== JSON.stringify([H, front.h, rooms.map((r) => [r.x, r.y, r.h])]); if (changed) aim(); return changed;
@@ -128,14 +117,14 @@ function gear(a) {
 }
 function drawAgent(a, now) {
   const moving = Math.abs(a.x - a.tx) + Math.abs(a.y - a.ty) > 1.5, over = hover === a.id, chosen = sel.kind === "agent" && sel.id === a.id, small = a.role === "checker";
-  const off = !a.room.d.up, st = off ? "idle" : a.doing, asleep = off || (!moving && !over && (st === "arriving" || (st === "idle" && a.role !== "coordinator"))), red = calls(a) || st === "stuck", ph = a.phase, col = RING[st], x = a.x, gy = a.y + 15;
+  const off = !a.room.d.up, st = off ? "idle" : a.doing, asleep = off || (!moving && !over && (st === "arriving" || (rests(a) && a.role !== "coordinator"))), red = calls(a) || st === "stuck", ph = a.phase, col = RING[st], x = a.x, gy = a.y + 15;
   let up = reduce ? 0 : moving ? Math.sin(now / 70 + ph) * 1.6 : Math.sin(now / 600 + ph) * 0.7;
   if (!reduce && red && !off && !moving) up -= Math.abs(Math.sin(now / 260 + ph)) * 3;
   const hop = (now - a.hopAt) / 520; if (!reduce && hop >= 0 && hop < 1) up -= Math.abs(Math.sin(hop * TAU)) * 9 * (1 - hop);
   ctx.save(); if (off) ctx.globalAlpha = 0.45;
   if (small) { ctx.translate(x, a.y + 12); ctx.scale(0.62, 0.62); ctx.translate(-x, -a.y - 12); }
   // the ring on the ground says how it is doing
-  ctx.lineWidth = st === "idle" || st === "arriving" ? 1 : 2.4; ctx.strokeStyle = ctx.fillStyle = col; if (st === "review") ctx.setLineDash([4, 3]); oval(x, gy, 15, 5.5); if (st === "reporting") ctx.fill(); else ctx.stroke(); ctx.setLineDash([]);
+  ctx.lineWidth = rests(a) || st === "arriving" ? 1 : 2.4; ctx.strokeStyle = ctx.fillStyle = col; if (st === "review") ctx.setLineDash([4, 3]); oval(x, gy, 15, 5.5); if (st === "reporting") ctx.fill(); else ctx.stroke(); ctx.setLineDash([]);
   if (red && st !== "reporting" && !off) { const p = reduce ? 0 : (now / 900) % 1; ctx.lineWidth = 1.5; ctx.save(); ctx.globalAlpha *= 1 - p; oval(x, gy, 20 + p * 8, 8 + p * 3); ctx.stroke(); ctx.restore(); }
   if (chosen || over) { ctx.lineWidth = 1.5; ctx.strokeStyle = C.ink; ctx.setLineDash([3, 3]); oval(x, a.y - 3, 24, 24); ctx.stroke(); ctx.setLineDash([]); }
   const r = outFront(a) ? front : a.room, inside = mouse.on && mouse.x >= r.x && mouse.x <= r.x + r.w && mouse.y >= r.y && mouse.y <= r.y + r.h, d = Math.hypot(mouse.x - x, mouse.y - a.y) || 1;
@@ -218,7 +207,7 @@ function drawRoom(r, now) {
   ctx.clip(); ctx.fillStyle = C.line; for (let x = r.x + 22; x < r.x + r.w; x += 30) for (let y = r.y + 22; y < r.y + r.h; y += 30) ctx.fillRect(x, y, 1.5, 1.5); ctx.restore();
   rr(r.x, r.y, r.w, r.h, 10); ctx.lineWidth = view === r.id || over ? 4 : 2.5; ctx.strokeStyle = C.ink; ctx.stroke();
   const small = "500 10px " + MONO, lx = r.x + r.w * 0.69, c = coffeeAt(r), t = tableAt(r), bx = r.x + r.w * 0.37, bw = r.w * 0.3;
-  box(lx, r.y + 230, r.w * 0.28, 121, 14, C.rug, null); write("LOUNGE", lx + 10, r.y + 247, small, C.muted);
+  box(lx, r.y + 230, r.w * 0.28, r.h - 240, 14, C.rug, null); write("LOUNGE", lx + 10, r.y + 242, small, C.muted);
   box(c.x - 11, c.y - 14, 22, 26, 4, C.desk); box(c.x - 6, c.y - 9, 12, 7, 2, C.visor, null); box(c.x - 4, c.y + 3, 8, 6, 1.5, C.surface); if (now < r.coffeeUntil) for (const k of [-5, 0, 5]) steam(c.x + k, c.y - 16, now, 14);
   box(bx, r.y + 7, bw, 22, 4, C.visor, C.post, 1); ctx.fillStyle = C.eye; for (let n = 0; n < Math.min(r.d.posts.length, 8); n++) ctx.fillRect(bx + 8 + n * 20, r.y + 12 + n % 2 * 3, 13, 9); write("BOARD", bx + bw / 2, r.y + 42, small, C.muted, "center");
   oval(t.x, t.y, 28, 17); ctx.fillStyle = C.desk; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = C.ink; ctx.stroke(); write("REVIEW", t.x, t.y + 3, "500 8px " + MONO, C.muted, "center"); r.d.tasks.filter((q) => q.state === "review").slice(0, 4).forEach((_, i) => box(t.x - 20 + i * 9, t.y - 13 + i % 2 * 2, 8, 10, 0.5, C.surface, C.ink, 1));
@@ -240,9 +229,9 @@ function frame(now) {
   ctx.setTransform(b, 0, 0, b, 0, 0); ctx.fillStyle = C.surface; ctx.fillRect(0, 0, W, cam.h); ctx.setTransform(b * cam.s, 0, 0, b * cam.s, -cam.x * b * cam.s, -cam.y * b * cam.s);
   drawFront(now); for (const r of [...rooms, free]) drawRoom(r, now);
   for (const a of agents.values()) {
-    if (a.boardUntil && now > a.boardUntil) { a.boardUntil = 0; go(a); }
-    if (!reduce && a.doing === "idle" && worker(a) && !a.leaving && a.room.d.up && now > a.wanderAt) go(a);
-    const dx = a.tx - a.x, dy = a.ty - a.y, d = Math.hypot(dx, dy), step = (a.role === "coordinator" && d > 160 ? 1100 : a.doing === "idle" ? 60 : 130) * dt;
+    if (a.boardUntil && now > a.boardUntil) { a.boardUntil = 0; settle(a.room); }
+    if (!reduce && lounges(a) && !a.leaving && a.room.d.up && now > a.wanderAt) go(a);
+    const dx = a.tx - a.x, dy = a.ty - a.y, d = Math.hypot(dx, dy), step = (a.role === "coordinator" && d > 160 ? 1100 : rests(a) ? 60 : 130) * dt;
     if (d > step && !reduce) { a.x += dx / d * step; a.y += dy / d * step; } else { a.x = a.tx; a.y = a.ty; if (a.leaving) agents.delete(a.id); }
   }
   const all = [...agents.values()], things = all.map((a) => [a.y, () => drawAgent(a, now)]);
@@ -374,7 +363,7 @@ cv.addEventListener("click", (e) => {
   if (view === null && within(p, front)) { const t = rooms.find((x) => { const s = seat(x); return p.x > s.x + 50 && p.x < s.x + 268 && p.y > s.y - 80 && p.y < s.y + 54; }); return choose(t ? { kind: "room", id: t.id } : { kind: "front" }); }
   if (!r) return goFront(); if (view !== r.id) { zoomTo(r.id); return choose(r === free ? { kind: "free" } : { kind: "room", id: r.id }); } if (r === free) return;
   const c = coffeeAt(r), rel = { x: p.x - r.x, y: p.y - r.y };
-  if (Math.abs(p.x - c.x) < 18 && Math.abs(p.y - c.y) < 22) { r.coffeeUntil = performance.now() + 7000; for (const x of crew(r)) if (x.doing === "idle") go(x); }
+  if (Math.abs(p.x - c.x) < 18 && Math.abs(p.y - c.y) < 22) { r.coffeeUntil = performance.now() + 7000; for (const x of crew(r)) if (lounges(x)) go(x); }
   choose({ kind: rel.y < 48 && rel.x > r.w * 0.35 && rel.x < r.w * 0.69 ? "board" : "room", id: r.id });
 });
 $("back").addEventListener("click", goFront);

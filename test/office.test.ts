@@ -48,7 +48,7 @@ test("a page from somewhere else cannot reach the office", async (t) => {
 });
 test("the page is served whole, and may load and run nothing from outside", async (t) => {
   const o = await open(t), r = await fetch(o.at + "/"), html = await r.text(), csp = r.headers.get("content-security-policy")!; assert.match(csp, /default-src 'none'/); assert.match(csp, /script-src 'self'(;|$)/); assert.match(csp, /frame-ancestors 'none'/); assert.doesNotMatch(csp, /unsafe|https?:/);
-  const css = await (await fetch(o.at + "/office.css")).text(), js = await (await fetch(o.at + "/office.js")).text(), parts = [...html.matchAll(/(?:src|href)="([^"]+)"/g), ...css.matchAll(/url\("?([^")]+)/g)].map((m) => m[1]); assert.ok(parts.length >= 6, String(parts));
+  const css = await (await fetch(o.at + "/office.css")).text(), js = await (await fetch(o.at + "/office.js")).text(), parts = [...html.matchAll(/(?:src|href)="([^"]+)"/g), ...css.matchAll(/url\("?([^")]+)/g), ...js.matchAll(/from "([^"]+)"/g)].map((m) => m[1]); assert.ok(parts.length >= 6, String(parts));
   for (const p of parts) { const f = await fetch(new URL(p, o.at + "/")); assert.equal(f.status, 200, p); assert.equal(f.headers.get("x-content-type-options"), "nosniff"); }
   assert.doesNotMatch(html + css + js, /https?:\/\/(?!127\.0\.0\.1)[a-z]/); assert.doesNotMatch(html, / on\w+=|style=|<script>/); assert.doesNotMatch(js, /style="/);
   for (const p of ["/../server.ts", "/fonts/../server.ts", "/%2e%2e/server.ts", "/server.ts", "/nothing"]) assert.equal(await new Promise((ok) => request({ host: "127.0.0.1", port: new URL(o.at).port, path: p }, (r) => { r.resume(); ok(r.statusCode); }).end()), 404, p);
