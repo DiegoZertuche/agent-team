@@ -25,8 +25,11 @@ export function withGuardrails(settings: any, protect: string[]): any {
   return s;
 }
 
+/** Claude Code reports a background command that ended the way a person would write to the session. What is left is what they said. */
+const said = (prompt?: string) => { const s = prompt?.replace(/<task-notification>[\s\S]*?<\/task-notification>/g, ""); return s === prompt ? prompt : s!.trim() || undefined; };
+
 export function readHook(h: any): { event: string; cwd: string; tool?: string; input?: string; prompt?: string; inner: boolean; transcript?: string; forgot: boolean } {
-  return { event: h.hook_event_name, cwd: h.cwd, tool: h.tool_name, input: h.tool_input && JSON.stringify(h.tool_input).slice(0, 2000), prompt: h.prompt, inner: !!h.agent_id, transcript: h.transcript_path, // agent_id: a subagent did this, not the agent itself
+  return { event: h.hook_event_name, cwd: h.cwd, tool: h.tool_name, input: h.tool_input && JSON.stringify(h.tool_input).slice(0, 2000), prompt: said(h.prompt), inner: !!h.agent_id, transcript: h.transcript_path, // agent_id: a subagent did this, not the agent itself
     forgot: h.hook_event_name === "SessionStart" && ["compact", "clear"].includes(h.source) }; // the session goes on, but what was said at its start is a summary now, or gone
 }
 /** Claude Code puts this next to the result of the tool that just ran, or after the summary when a session starts over from one. */

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { command } from "../src/core/commands.ts";
+import { readHook } from "../src/guardrails/claude-code.ts";
 import { boxes, e1, e2, lead, r1, running, team, v1, wakes, you } from "./helpers.ts";
 
 const B = (title: string, more: object = {}) => ({ to: "engineer", title, done: "it works", files: [`${title}.ts`], verify: true, ...more });
@@ -263,6 +264,10 @@ test("what the person tells an agent directly is copied to the board, but the ru
   assert.match(x.board.posts.at(-1)!.text, /your person told engineer-1 directly: use the new parser/);
   const n = x.board.posts.length;
   await x.runner.hook({ event: "UserPromptSubmit", cwd: "/w/engineer-1", prompt: boxes(x, "engineer-1").at(-1)! }); assert.equal(x.board.posts.length, n);
+});
+test("a background command that ends is not something the person said", async () => {
+  const x = await running(), n = x.board.posts.length; await x.runner.hook(readHook({ hook_event_name: "UserPromptSubmit", cwd: "/w/engineer-1", prompt: "<task-notification>\n<status>failed</status>\n</task-notification>" }));
+  assert.equal(x.board.posts.length, n); assert.equal(x.store.all("select 1 from log where kind='direct'").length, 0); assert.equal(x.store.get("calls:engineer-1"), null);
 });
 test("every action an agent takes is logged under its name", async () => {
   const x = await running(); await x.runner.hook({ event: "PreToolUse", cwd: "/w/engineer-1/src", tool: "Bash", input: "ls" });

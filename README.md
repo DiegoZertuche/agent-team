@@ -73,7 +73,7 @@ Say what should happen and why, how you will know it is done, and what to leave 
 | **Researcher** | Finds things out: how something works, why it breaks, which way is best. |
 | **Engineer** | Builds, checks its own work, and brings it into the team's branch. |
 | **Verifier** | Checks one finished piece of work when someone asks for that, and then leaves. It is always a new one, so it has seen none of the history. |
-| **Checker** | Follows one coordinator, researcher or engineer while it works, reads what it thinks and does, and sends it a note when something looks wrong. It cannot stop anyone. |
+| **Checker** | Follows one coordinator, researcher or engineer while it works, reads what it thinks and does, and sends it a note when something looks wrong. It gives advice and cannot stop anyone. |
 
 The team is not a fixed size. The runner starts an agent when there is a brief that nobody is free to take.
 
@@ -106,6 +106,8 @@ These parts are choices of this project: you approve the first briefs, work is r
 - **They know what the others are doing.** Every brief lists who is at work, on what and in which files. When two share a file, the program tells both right away, and they agree on the board who changes what. A file that a brief does not list has to be added first, so that others hear about it.
 - **Whoever is second takes in the first one's work.** `team done` refuses work that lacks something already in the team's branch. Its author merges that, settles any conflict and runs the check again. So the check has passed on every version of the branch.
 - **All work is checked twice, and more when an agent thinks it is worth it.** The engineer checks it, and `team done` runs your project's check and refuses the work if that fails. Whoever wrote the brief or did the work can have a new verifier look at that exact commit before it goes in. The final report lists who checked each piece and which files were added to a brief later, so you can see what only its author has looked at.
+- **A checker is heard before the work goes in.** `team done` and `team report` wait while the checker reads the last steps and what is said about them, three minutes at most. If it has something to say, its agent hears that first, and then decides. This can happen once for each piece of work.
+- **A brief can change while someone works on it.** Whoever wrote it, the coordinator or you can use `team edit 3 --add "…"`, or replace one part of it. Whoever has it hears what is new at the next step and cannot hand in before that. The log keeps how it read before.
 - **The team remembers.** Agents write down facts and decisions that would otherwise have to be found out again, and every new agent reads them. The notes reach you in `.team/memory.md` on the finished branch, and the report lists what was added and what was taken out, with the reason. Edit the file by hand if you like: your version wins at the next goal. A note is never permission for anything.
 - **Messages arrive while an agent works.** A mention, an answer or a result reaches it at its next step, and so does anything you say. One that has nothing to do ends its turn, and the runner wakes it.
 - **Everyone at work sees what is new on the board.** The first line of each new post reaches the coordinator, researchers and engineers at their next step. Nobody is woken for it. Verifiers do not get these lines, so that they judge the work with fresh eyes. `team search` finds anything that was ever said.
@@ -131,6 +133,7 @@ Set them in `.team/config.json` under `limits`.
 | `hours_per_goal` | 24 | the team then pauses and asks you |
 | `review_attempts` | 3 | after this many failed checks, whoever wrote the brief decides |
 | `steps_per_look` | 5 | how many steps an agent takes before its checker looks again |
+| `seconds_for_checker` | 180 | how long work that is handed in waits, at most, for its checker to read along. 240 is the most, and 0 turns the wait off |
 | `memory_notes` | 40 | how many notes the team keeps. Every new agent reads all of them |
 
 **What it costs.** Each checker is a session of its own that reads most of what its agent does, and each check is a new session. To spend less, put those roles on a smaller model (see below), raise `steps_per_look`, or lower `max_agents`.

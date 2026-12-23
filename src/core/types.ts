@@ -126,6 +126,8 @@ export type Limits = {
   review_attempts: number;
   /** Steps an agent takes before its checker looks again. It also looks whenever the agent stops. */
   steps_per_look: number;
+  /** How long work that is handed in waits, at most, for its checker to read the last steps. 0: not at all. */
+  seconds_for_checker: number;
   /** Notes in the team's memory. Every new agent reads all of them. */
   memory_notes: number;
 };
@@ -139,5 +141,6 @@ export const DEFAULT_LIMITS: Limits = {
   hours_per_goal: 24,
   review_attempts: 3,
   steps_per_look: 5,
+  seconds_for_checker: 180,
   memory_notes: 40,
 };

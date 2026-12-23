@@ -37,6 +37,8 @@ Everyone
 Coordinator, researchers and engineers
   brief ROLE TITLE --done TEXT --files A,B [--body TEXT] [--needs N,N] [--verify]
                                           ask a researcher, engineer or verifier, or one of them by name, for work
+  edit N [--add TEXT] [--title …] [--body …] [--done …] [--files …] [--needs …] [--verify]
+                                          change a brief that is not finished; whoever works on it hears what is new
   done N TEXT [--verify]                  bring your work into the team's branch, or have a new verifier check it first
   block N TEXT · unblock N TEXT · cancel N [TEXT]
   files N A,B                             let your task change more files
@@ -51,7 +53,7 @@ TEXT can be "-" to read it from standard input.`;
 
 const argv = process.argv.slice(2), cmd = argv.some((a) => a === "--help" || a === "-h") ? "help" : argv.shift() ?? "help";
 const flags: Record<string, string | true> = {}, words: string[] = [];
-const VALUE = ["check", "protect", "remote", "thread", "body", "needs", "reviewer", "files", "done"], SWITCH = ["json", "verify"];
+const VALUE = ["check", "protect", "remote", "thread", "title", "body", "add", "needs", "reviewer", "files", "done"], SWITCH = ["json", "verify"];
 for (let i = 0; i < argv.length; i++) {
   const m = argv[i].match(/^--([a-z]+)$/);
   if (m && VALUE.includes(m[1])) flags[m[1]] = argv[++i] ?? fail(`--${m[1]} needs a value`);
@@ -68,7 +70,7 @@ const READS = ["status", "tasks", "show", "log", "read", "search", "memory", "wh
 function personOnly() {
   if (process.env.TEAM_KEY || (process.env.CLAUDECODE && !process.env.TEAM_AS_PERSON)) throw new Error("this is one of your person's commands, and it is off inside an agent session. They can run it in their own terminal");
 }
-async function rpc(c: string, args: object = {}) {
+async function rpc(c: string, args: object = {}, ms?: number) {
   const dir = process.env.TEAM_DIR || project(process.cwd()).dir;
   let key = process.env.TEAM_KEY;
   if (!key) {
@@ -76,7 +78,7 @@ async function rpc(c: string, args: object = {}) {
     if (!existsSync(join(dir, "person.key"))) throw new Error("the team is not running here. Run `team up`");
     key = readFileSync(join(dir, "person.key"), "utf8").trim();
   }
-  return call("/rpc", dir, { key, cmd: c, args });
+  return call("/rpc", dir, { key, cmd: c, args }, ms);
 }
 
 async function office() {
@@ -126,14 +128,16 @@ async function hook() {
   try { const h = readHook(JSON.parse(readFileSync(0, "utf8"))); return hookReply(h.event, await call("/hook", project(h.cwd).dir, h, 4000)); }
   catch { return ""; }
 }
+/** Handing in may wait for a checker to read along, as long as the team's limits say. */
+const HAND_IN = 290_000;
 /** Hand something in. The project's check runs here, so "it passes" is never only something an agent says. */
 async function handIn(args: { id?: number; text: string; verify?: boolean }) {
   const check = await rpc("check", { id: args.id });
-  if (!check) return rpc(cmd, args);
+  if (!check) return rpc(cmd, args, HAND_IN);
   const top = git(process.cwd(), "rev-parse", "--show-toplevel").trim(), commit = git(top, "rev-parse", "HEAD").trim();
   const { TEAM_KEY, ...env } = process.env; // the check may print its environment
   const r = spawnSync("sh", ["-c", check], { cwd: top, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20 });
-  return rpc(cmd, { ...args, ran: { commit, ok: r.status === 0, output: `${r.stdout ?? ""}${r.stderr ?? ""}${r.error?.message ?? ""}`.trim().slice(-6000) || `exit code ${r.status}` } });
+  return rpc(cmd, { ...args, ran: { commit, ok: r.status === 0, output: `${r.stdout ?? ""}${r.stderr ?? ""}${r.error?.message ?? ""}`.trim().slice(-6000) || `exit code ${r.status}` } }, HAND_IN);
 }
 
 /** What the team wrote down goes in as the last commit, so the person sees it with the rest of the result. */
@@ -149,11 +153,15 @@ async function report() {
 }
 
 const num = (s?: string) => (s === undefined ? undefined : Number(s));
+const list = (v: string | true | undefined) => (v === undefined ? undefined : String(v).split(",").filter((f) => f && f !== "none"));
+const long = (v: string | true | undefined) => (v === "-" ? readFileSync(0, "utf8") : v);
+/** The parts of a brief that were given. */
+const parts = () => ({ body: long(flags.body), done: flags.done, files: list(flags.files), needs: list(flags.needs)?.map(Number), verify: flags.verify });
 const run: Record<string, () => Promise<string> | string> = {
   help: () => HELP, setup: setupOnly, init: setupOnly, up, office, hook,
   where: () => process.env.TEAM_DIR || project(process.cwd()).dir,
-  brief: () => rpc(cmd, { to: words[0] ?? "", title: words.slice(1).join(" "), body: flags.body === "-" ? readFileSync(0, "utf8") : flags.body, done: flags.done, needs: String(flags.needs ?? "").split(",").filter(Boolean).map(Number),
-    files: flags.files === undefined ? undefined : String(flags.files).split(",").filter((f) => f && f !== "none"), verify: flags.verify, reviewer: flags.reviewer }),
+  brief: () => rpc(cmd, { to: words[0] ?? "", title: words.slice(1).join(" "), ...parts(), reviewer: flags.reviewer }),
+  edit: () => rpc(cmd, { id: num(words[0]), title: flags.title, add: long(flags.add), ...parts() }),
   files: () => rpc(cmd, { id: num(words[0]), files: words.slice(1).join(",").split(",").filter(Boolean) }),
   done: () => handIn({ id: num(words[0]), text: text(1), verify: !!flags.verify }), report,
   answer: () => rpc(cmd, { id: num(words[0]), text: text(1) }), tell: () => rpc(cmd, { agent: words[0], text: text(1) }),

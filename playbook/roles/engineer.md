@@ -22,4 +22,4 @@ If others finished something in the meantime, it asks you to take that in first:
 
 If you cannot go on, `team block 3 "why"` tells whoever asked. If the problem goes away, `team unblock 3` gives it back to you.
 
-**Your checker**, {{name}}-checker, reads your thinking and your actions and sends you a note when it sees a problem. It advises, and you decide. It reads everything you think, so if its notes come too often, or you want it to look at something in particular before you hand it in, think that and it will see it.
+**Your checker**, {{name}}-checker, reads your thinking and your actions and sends you a note when it sees a problem. It advises, and you decide. `team done` waits while it reads your last steps and what you say about them, mostly for seconds and three minutes at most. If it has something to say, you hear that before the work goes in. Settle it, or decide that it does not matter, and send it again. It reads everything you think, so if its notes come too often, or you want it to look at something in particular before you hand it in, think that and it will see it.

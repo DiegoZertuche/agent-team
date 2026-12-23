@@ -10,7 +10,7 @@ const id = (a: Args): number => {
 const text = (a: Args) => String(a.text ?? "");
 
 /** These give work to someone else, so the person's latest word has to be heard first. */
-const HANDS_IN = ["done", "pass", "fail", "brief", "plan", "report"];
+const HANDS_IN = ["done", "pass", "fail", "brief", "edit", "plan", "report"];
 /** A checker reads along and advises. It does no work and stops nobody. */
 const CHECKER = ["whoami", "status", "tasks", "show", "log", "read", "search", "memory", "note"];
 
@@ -19,8 +19,9 @@ export async function command(team: Team, by: Actor, cmd: string, a: Args = {}):
   // Only the runner may use its stamp. In anything an agent writes, it is changed on the way in.
   if (by.role !== "person") a = JSON.parse(JSON.stringify(a).replaceAll(STAMP, "(team runner)"));
   if (by.role === "checker" && !CHECKER.includes(cmd)) throw new Refused("a checker only reads and sends notes, with `team note`");
-  const note = HANDS_IN.includes(cmd) && team.personNotes(by);
-  if (note) throw new Refused(`not yet. Your person wrote to you while you were working:\n\n${note}\n\nTake that into account, then send this again.`);
+  const advice = ["done", "report"].includes(cmd) && a.ran?.ok !== false && by.role !== "person" ? await team.lastLook(by, text(a), cmd === "done" ? id(a) : undefined) : ""; // work that fails the check comes back anyway
+  const note = [HANDS_IN.includes(cmd) && team.first(by), advice].filter(Boolean).join("\n\n");
+  if (note) throw new Refused(`not yet. This came in while you were working:\n\n${note}\n\nTake that into account, then send this again.`);
   switch (cmd) {
     case "whoami": return `${by.name} (${by.role})`;
     case "status": return a.json ? JSON.stringify(team.state(), null, 2) : status(team);
@@ -33,6 +34,7 @@ export async function command(team: Team, by: Actor, cmd: string, a: Args = {}):
       const t = team.brief(by, a as any);
       return `asked as ${team.describe(t)}\nYou are woken with the result. If you need it before you can go on, end your turn.`;
     }
+    case "edit": return team.edit(by, id(a), a);
     case "note": return team.note(by, text(a));
     case "check": return team.before(by, a.id === undefined ? undefined : id(a));
     case "files": return team.files(by, id(a), a.files ?? []);

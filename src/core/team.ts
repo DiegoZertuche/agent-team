@@ -14,9 +14,11 @@ export type CheckRun = { commit: string; ok: boolean; output: string };
 export type Brief = { to: string; title: string; body?: string; done: string; files: string[]; needs?: number[]; verify?: boolean; reviewer?: string };
 /** The first briefs for a goal, which the person approves together. `needs` names the keys of earlier ones. */
 export type Plan = { briefs: (Omit<Brief, "to" | "needs"> & { key: string; role: string; needs?: string[] })[] };
-/** you: the person. talk: another agent that mentioned it. news: something happened. job: a brief or a check, which starts something new.
- *  rules: the rest of its instructions, given again. post: something new on the board that is not for it in particular. */
-export type Wake = "you" | "talk" | "news" | "job" | "rules" | "post";
+/** What one brief can have changed. What is left out stays as it is, and `add` goes below the body. */
+export type Change = { title?: string; body?: string; add?: string; done?: string; files?: string[]; needs?: number[]; verify?: boolean };
+/** you: the person. change: its brief reads differently now. note: from its checker. talk: another agent that mentioned it. news: something happened.
+ *  job: a brief or a check, which starts something new. rules: the rest of its instructions, given again. post: something new on the board that is not for it in particular. */
+export type Wake = "you" | "change" | "note" | "talk" | "news" | "job" | "rules" | "post";
 /** These go along with whatever else an agent hears. Nobody is woken for them. */
 export const ALONG: string[] = ["rules", "post"];
 export type Joined = { name: string; key: string };
@@ -27,7 +29,7 @@ const OPEN = ["ready", "working", "blocked", "review"];
 const HERE = ["new", "checking", "active", "unguarded"], ABLE = ["new", "checking", "active"];
 const WORKERS: Role[] = ["researcher", "engineer"];
 const FROM_YOU = "From your person", FROM_CHECKER = "From your checker";
-const MEMORY = ".team/memory.md";
+const MEMORY = ".team/memory.md", DONE = "Done when: ";
 /** What stands beside a tool's result gets cut off when it is much longer than this. */
 const BESIDE = 9000;
 /** The latest new posts that an agent hears of at once. */
@@ -92,13 +94,13 @@ export class Team {
   waiting(agent: string): Record<string, any>[] {
     return this.store.all("select * from wakes where agent=? and delivered is null and at<=? order by at, id", agent, Date.now());
   }
-  /** What came in for this agent while it was working, stamped, and handed over once. The person always gets through. The rest has to fit. */
-  notes(by: Actor, kinds: Wake[] = ["you", "rules", "talk", "news", "post"], room = BESIDE): string {
+  /** What came in for this agent while it was working, stamped, and handed over once. The person and a changed brief always get through. The rest has to fit. */
+  notes(by: Actor, kinds: Wake[] = ["you", "change", "note", "rules", "talk", "news", "post"], room = BESIDE): string {
     if (by.role === "person") return "";
     const l = this.waiting(by.name).filter((w) => kinds.includes(w.kind)), of = (...k: string[]) => l.filter((w) => k.includes(w.kind)), posts = of("post");
-    const fits = (w: Record<string, any>) => (w.text.length < room ? !!(room -= w.text.length) : false), go = new Set(of("you"));
+    const fits = (w: Record<string, any>) => (w.text.length < room ? !!(room -= w.text.length) : false), go = new Set(of("you", "change"));
     for (const w of go) room -= w.text.length;
-    for (const w of [...of("rules").slice(0, 1), ...of("talk", "news")]) if (fits(w)) go.add(w);
+    for (const w of [...of("rules").slice(0, 1), ...of("note", "talk", "news")]) if (fits(w)) go.add(w);
     if (posts.length && fits({ text: headlines(posts) })) for (const w of posts) go.add(w);
     const list = l.filter((w) => go.has(w)); // in the order it was said
     for (const w of list) this.store.run("update wakes set delivered=? where id=?", Date.now(), w.id);
@@ -139,17 +141,31 @@ export class Team {
   }
   /** The person should hear when this agent's turn ends: it has something for them, or they were talking to it. Most turns are not worth their time. */
   calls(agent: string) { this.store.set("calls:" + agent, "1"); }
-  /** Only what has to be heard before work is handed in. */
-  personNotes(by: Actor) { return this.notes(by, ["you"]); }
+  /** Only what has to be heard before work is handed in or given out. */
+  first(by: Actor) { return this.notes(by, ["you", "change"]); }
   /** The one thing a checker can do. */
   async note(by: Actor, text: string) {
     if (by.role !== "checker") refuse("only a checker sends notes. Use `team post` and mention who it is for");
     if (!text.trim()) refuse("the note is empty");
     const to = this.store.agent(by.name)?.watches ?? refuse("you follow nobody");
     if (this.stopped(to)) refuse(`${to} has stopped`);
-    this.wake(to, `${FROM_CHECKER}. It follows your work and gives advice, and you decide:\n${quote(text)}`);
+    this.wake(to, `${FROM_CHECKER}. It follows your work and gives advice, and you decide:\n${quote(text)}`, "note");
     this.store.log(by.name, "note", { to, text });
     return `sent to ${to}`;
+  }
+  /** Before work goes in, its checker reads the steps it has not seen yet and what is said about them. Returns what it then has to say.
+   *  It can hold a piece of work up once, and never for long, so it advises in time and still stops nobody. */
+  async lastLook(by: Actor, text: string, id?: number): Promise<string> {
+    const s = this.store, t = id === undefined ? undefined : this.held(by, id), what = t ? `task ${id}` : `goal ${s.get("started")}`, k = "look:" + by.name, c = s.agents().find((a) => a.watches === by.name);
+    if (!c || c.state !== "active" || s.get("held:" + by.name) === what) return "";
+    if (s.get("transcript:" + by.name) && !s.get("paused") && s.get("activity:" + c.name) !== "needs-person") {
+      s.set(k, `${by.name} is handing in ${t ? `task ${id}, ${t.title},` : "the result of the whole goal"} and waits a moment for you before it goes in. This is what it says about it:\n${quote(text)}`);
+      for (const end = Date.now() + this.limits.seconds_for_checker * 1000; s.get(k) && Date.now() < end;) await new Promise((r) => setTimeout(r, Math.min(200, Math.max(end - Date.now(), 1))));
+      s.set(k, null);
+    }
+    const note = this.notes(by, ["note"]);
+    if (note) s.set("held:" + by.name, what);
+    return note;
   }
   private stopped(name: string) { return this.store.agent(name)?.state === "stopped"; }
 
@@ -313,10 +329,10 @@ export class Team {
   private asker(t: Task): string { return this.able(t.created_by) && t.created_by !== t.holder ? t.created_by : this.coordinator().name; }
   private able(agent: string | null) { return !!agent && ABLE.includes(this.store.agent(agent)?.state ?? ""); }
   private get(id: number): Task { return this.store.task(id) ?? refuse(`there is no task ${id}`); }
-  private set(id: number, by: string, event: string, f: Record<string, string | number | null>) {
+  private set(id: number, by: string, event: string, f: Record<string, string | number | null>, also: object = {}) {
     const k = Object.keys(f);
     if (k.length) this.store.run(`update tasks set ${k.map((x) => x + "=?").join(",")} where id=?`, ...k.map((x) => f[x]), id);
-    this.store.log(by, "task." + event, { id, ...f });
+    this.store.log(by, "task." + event, { id, ...f, ...also });
   }
   /** The task list is the truth and the post is news about it, so a board outage must not undo the change. */
   private async announce(who: string, text: string, told: string[] = []) {
@@ -340,11 +356,36 @@ export class Team {
     if (!leads(by) && open >= this.limits.open_briefs_per_agent) refuse(`you already have ${open} open briefs, which is the limit. Wait for some, or cancel them`);
     const base = role === "verifier" && !leads(by) ? this.committed(by) : "";
     const r = this.store.run("insert into tasks(title,body,role,created_by,assignee,reviewer,verify,needs,files,base) values(?,?,?,?,?,?,?,?,?,?)",
-      b.title.trim(), [b.body?.trim(), `Done when: ${b.done.trim()}`].filter(Boolean).join("\n\n"), role, by.name, named?.name ?? null, b.reviewer ?? null,
+      b.title.trim(), written(b.body, b.done), role, by.name, named?.name ?? null, b.reviewer ?? null,
       b.reviewer || (b.verify && role !== "verifier") ? 1 : 0, JSON.stringify(b.needs ?? []), JSON.stringify(b.files), base);
     const id = Number(r.lastInsertRowid);
     this.store.log(by.name, "task.added", { id, title: b.title, role });
     return this.get(id);
+  }
+  /** Change a brief that is not finished yet. It keeps its number, whoever has it and what waits for it. */
+  edit(by: Actor, id: number, c: Change): string {
+    const t = this.get(id); this.mine(by, t);
+    if (!OPEN.includes(t.state)) refuse(`task ${id} is already ${t.state}. Write a new brief for what is still needed`);
+    if (t.state === "review") refuse(`task ${id} is handed in and being checked, so this comes too late for it. Wait for the result, or cancel it`);
+    const was = parts(t.body), now = { title: c.title?.trim() ?? t.title, body: [c.body?.trim() ?? was.body, c.add?.trim()].filter(Boolean).join("\n\n"), done: c.done?.trim() ?? was.done, files: c.files ?? t.files, needs: c.needs ?? t.needs, verify: t.verify || (!!c.verify && t.role !== "verifier") };
+    wellFormed(now, "the brief");
+    const other = (a: unknown[], b: unknown[]) => a.join() !== b.join(), fresh = now.files.filter((f) => !t.files.includes(f));
+    const news = [now.title !== t.title && `It is called: ${now.title}`, now.body !== was.body && (c.body === undefined ? `Added to it:\n${c.add!.trim()}` : `What it asks for:\n${now.body}`), now.done !== was.done && DONE + now.done,
+      other(now.files, t.files) && `Files: ${now.files.join(", ") || "none"}`, other(now.needs, t.needs) && `It waits for: ${now.needs.join(", ") || "nothing"}`, now.verify !== t.verify && "A verifier checks it before it counts as done"].filter(Boolean).join("\n\n");
+    if (!news) refuse("what should change? Use --title, --body, --add, --done, --files, --needs or --verify");
+    if (t.role === "verifier" && now.files.length) refuse("a verifier changes nothing, so its files are []");
+    if (other(now.needs, t.needs)) {
+      if (t.state === "working") refuse(`task ${id} has begun, so it cannot wait for others now`);
+      const waits = (n: number): boolean => n === id || this.get(n).needs.some(waits);
+      for (const n of now.needs) if (waits(n)) refuse(`task ${n} waits for task ${id}, so neither could start`);
+    }
+    if (fresh.length) this.add(by, t, fresh);
+    this.set(id, by.name, "edited", { title: now.title, body: written(now.body, now.done), files: JSON.stringify(now.files), needs: JSON.stringify(now.needs), verify: now.verify ? 1 : this.get(id).verify ? 1 : 0, passed: "" }, // what passed was the brief as it was
+      { was: { title: t.title, body: t.body, files: t.files, needs: t.needs, verify: t.verify } });
+    const you = by.role === "person", hears = t.state === "working" && t.holder !== by.name;
+    if (hears) this.wake(t.holder!, `${you ? `${FROM_YOU}, who changed` : `${by.name} changed`} task ${id}, which you are working on. This is new, and the rest of it stays:\n\n${news}\n\n\`team show ${id}\` gives all of it.`, you ? "you" : "change");
+    if (t.created_by !== by.name && this.able(t.created_by)) this.wake(t.created_by, `${named(by.name)} changed task ${id}, which you asked for. This is new:\n\n${news}`);
+    return `${hears ? `${t.holder} hears this at its next step, and cannot hand in before that. The` : "The"} brief reads like this now:\n\n${this.show(id)}`;
   }
   /** The commit that a verifier should look at: what the one who asks has committed. */
   private committed(by: Actor): string {
@@ -442,17 +483,20 @@ export class Team {
     if (t.state !== "working" || t.holder !== by.name) refuse(`you do not have task ${id}`);
     return t;
   }
-  /** Let a task change more files. Whoever else is changing them hears about it. */
   files(by: Actor, id: number, more: string[]) {
-    const t = leads(by) ? this.get(id) : this.held(by, id), fresh = more.filter((f) => !t.files.includes(f));
+    const t = leads(by) ? this.get(id) : this.held(by, id);
     if (!more.length) refuse("which files? Name them, separated by commas");
-    const o = this.settled(more);
+    return [`task ${id} may now change ${more.join(", ")}`, ...this.add(by, t, more)].join("\n\n");
+  }
+  /** Let a task change more files. Whoever else is changing them hears about it. */
+  private add(by: Actor, t: Task, more: string[]): string[] {
+    const id = t.id, fresh = more.filter((f) => !t.files.includes(f)), o = this.settled(more);
     if (o && by.role !== "person") refuse(LOCKED(more.join(", "), o));
     this.set(id, by.name, "files", { files: JSON.stringify([...t.files, ...fresh]), ...(o && { reviewer: "you", verify: 1, passed: "" }) }); // the person looks again at what they had settled
     if (by.role !== "person" && fresh.length) this.store.log(by.name, "files.added", { id, files: fresh });
     const meet = t.state === "working" ? this.introduce(this.get(id), fresh, []) : [];
     if (t.holder !== by.name) for (const m of meet) this.wake(t.holder!, m);
-    return [`task ${id} may now change ${more.join(", ")}`, ...meet].join("\n\n");
+    return meet;
   }
   /** The task whose files the person approved, when one of these is among them. */
   private settled(files: string[]) { return this.store.tasks().find((o) => o.reviewer === "you" && o.state === "done" && files.some((f) => o.files.some((p) => covers(p, f)))); }
@@ -566,7 +610,7 @@ export class Team {
     if (own) {
       this.oneAtATime(by);
       this.set(id, by.name, "unblocked", { state: "working", note });
-      return `task ${id} is yours again`;
+      return `task ${id} is yours again. It reads like this now:\n\n${this.show(id)}`;
     }
     this.set(id, by.name, "unblocked", { state: "ready", assignee: this.able(t.holder) ? t.holder : null, holder: null, note, attempts: 0 });
     return `task ${id} can go on`;
@@ -600,7 +644,7 @@ export class Team {
       if (t.reviewer === agent) this.set(t.id, "core", "freed", { reviewer: null });
     }
     // If it is started again, it must not get work that someone else has by then.
-    this.store.run("update wakes set delivered=? where agent=? and delivered is null and kind='job'", Date.now(), agent);
+    this.store.run("update wakes set delivered=? where agent=? and delivered is null and kind in ('job','change')", Date.now(), agent);
     return had;
   }
 
@@ -821,6 +865,9 @@ const line = (n: Note) => `${n.text} (${named(n.by)}, ${n.day})`;
 const leads = (by: Actor) => by.role === "coordinator" || by.role === "person";
 /** The command that shows a task's whole change, or on a second look only what changed since the first. One commit is often not all of it. */
 const seeing = (t: Task) => `git diff ${(t.sent_back || t.base).slice(0, 10)} ${t.commit_id.slice(0, 10)}${t.files.length ? ` -- ${t.files.map((f) => `'${f}'`).join(" ")}` : ""}`;
+const written = (body = "", done: string) => [body.trim(), DONE + done.trim()].filter(Boolean).join("\n\n");
+/** The two halves of what `written` made. */
+function parts(text: string) { const at = text.lastIndexOf("\n\n" + DONE); return at < 0 ? { body: "", done: text.slice(DONE.length) } : { body: text.slice(0, at), done: text.slice(at + 2 + DONE.length) }; }
 function wellFormed(b: { title: string; done: string; files: string[] }, what: string) {
   if (!b.title?.trim()) refuse(`${what} needs a title`);
   if (!b.done?.trim()) refuse(`${what} must say how someone else can tell it is finished, in "done"`);

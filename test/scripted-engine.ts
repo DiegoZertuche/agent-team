@@ -29,6 +29,7 @@ export default function scripted(ctx: Context): Engine {
     const run = async (args: string, input?: string) => { await hook(s.dir, "PreToolUse", { tool_name: "Bash", tool_input: { command: `team ${args}` } }); did(s.dir, { type: "tool_use", name: "Bash", input: { command: `team ${args}` } }); return sh(s.dir, `'${team}' ${args}`, input); };
     const id = text.match(/^(\d+)  working  /m)?.[1];
     if (s.agent === "coordinator") {
+      if (/approved the plan/.test(text)) await run("edit 3 --add - --needs 1", "Keep it short.");
       if (/Every brief is done/.test(text)) {
         await sh(s.dir, text.match(/`(git switch [^`]+)`/)![1]);
         await run('brief verifier "the whole result" --done "both files say what they should" --files none --body -', "open both\nand read them");
@@ -44,9 +45,10 @@ export default function scripted(ctx: Context): Engine {
     } else if (id) { // an engineer
       const name = text.match(/^\d+  working  \S+  (\w+)$/m)![1]; await sh(s.dir, text.match(/`(git switch [^`]+)`/)![1]);
       // Both engineers add a line to list.txt, so whoever is second meets a real conflict and keeps both lines.
-      const handIn = (args: string) => run(`done ${id} ${args}`).catch(async (e) => {
+      const handIn = (args: string): Promise<string> => run(`done ${id} ${args}`).catch(async (e) => {
+        if (/^not yet|team: not yet/m.test(e.message) && /From your checker/.test(e.message)) return handIn(args); // it has heard its checker, and decides to go on
         if (!/`team\/result` has moved on/.test(e.message)) throw e;
-        await sh(s.dir, "git merge -q --no-edit team/result || { git show :2:list.txt; git show :3:list.txt; } | sort -u > both && mv both list.txt && git add -A && git commit -qm 'take in the other one'"); return run(`done ${id} ${args}`);
+        await sh(s.dir, "git merge -q --no-edit team/result || { git show :2:list.txt; git show :3:list.txt; } | sort -u > both && mv both list.txt && git add -A && git commit -qm 'take in the other one'"); return handIn(args);
       });
       if (/passed its check/.test(text)) return void await handIn('"took in the other one"');
       if (!/one and two/.test(text)) throw new Error("the answer that its brief needed is missing"); if (!/names are in lower case \(researcher-1/.test(text)) throw new Error("the notes are missing from its instructions");

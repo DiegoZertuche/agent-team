@@ -362,9 +362,9 @@ test("a checker can only send notes, and only to the agent it follows", async ()
   assert.match(await command(x.t, c, "tasks"), /one/); // it can look
   x.store.run("update agents set state='stopped' where name='engineer-1'"); await noo(() => command(x.t, c, "note", { text: "x" }), /engineer-1 has stopped/);
 });
-test("a checker's note reaches a busy agent at its next step but never stops it from handing in", async () => {
+test("a checker's note reaches a busy agent at its next step, once", async () => {
   const x = await running(); x.t.addAgent("engineer-1-checker", "checker", "engineer-1"); x.t.brief(lead, B("one")); await x.runner.tick(); x.engine.of("engineer-1").status.state = "busy";
-  await x.t.note(as("engineer-1-checker"), "you skipped the empty file"); await command(x.t, e1, "done", { id: 1, text: "ok" }); assert.equal(x.store.task(1)!.state, "review");
+  await x.t.note(as("engineer-1-checker"), "you skipped the empty file");
   assert.match(await tool(x, "engineer-1"), /^\[team runner\]\nFrom your checker[\s\S]*empty file/); assert.equal(await tool(x, "engineer-1"), "");
 });
 

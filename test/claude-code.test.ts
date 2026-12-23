@@ -20,3 +20,8 @@ test("a note for the agent goes out in the form Claude Code puts next to the too
   assert.deepEqual(JSON.parse(hookReply("PostToolUse", "hi")), { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "hi" } });
   assert.equal(hookReply("PostToolUse", ""), "");
 });
+test("what Claude Code itself reports in the person's place is not taken for their words", () => {
+  const said = (prompt: string) => readHook({ hook_event_name: "UserPromptSubmit", cwd: "/w", prompt }).prompt, notice = `<task-notification>\n<task-id>b1</task-id>\n<status>failed</status>\n<summary>Background command "Rerun the checks" failed with exit code 144</summary>\n</task-notification>`;
+  assert.equal(said(notice), undefined); assert.equal(said(`${notice}\n${notice}\n`), undefined);
+  assert.equal(said(`${notice}\n\nuse tabs`), "use tabs"); assert.equal(said(`${notice}\nuse tabs\n${notice}`), "use tabs"); assert.equal(said("use tabs"), "use tabs"); assert.equal(said("  what is a <task-notification>? "), "  what is a <task-notification>? ");
+});

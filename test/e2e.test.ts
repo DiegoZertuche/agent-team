@@ -42,6 +42,9 @@ test("a goal goes from the person to a merged, checked result", { skip: missing,
     assert.equal(git("log", "--format=%s", "-1", "--", ".team/memory.md").trim(), ""); // not in the person's own branch until they merge it
     assert.match(end.tasks[3].body, /^open both\nand read them\n\nDone when: both files/); assert.deepEqual(end.tasks[3].files, []);
     assert.ok(end.agents.filter((a: any) => a.role === "verifier").every((a: any) => a.state === "stopped"));
+    assert.match(end.tasks[2].body, /^Keep it short\.\n\nDone when: two\.txt says two/); assert.match(await team("log", "300"), /coordinator task\.edited \{"id":3/);
+    const log = (await team("log", "900")).split("\n"), at = (what: RegExp) => log.findIndex((l) => what.test(l)), noted = log.find((l) => /engineer-\d-checker note/.test(l))!.match(/(engineer-\d)-checker/)![1];
+    assert.ok(at(new RegExp(`${noted}-checker note`)) < at(new RegExp(` ${noted} task\\.(done|review)`)), "a checker is heard before the work goes in");
     assert.match(await team("log", "300"), /engineer-\d-checker note \{"to":"engineer-\d","text":"you handed that in without trying an empty file/);
     // Each engineer brought its own work in, and the one that came second took in the other's line first.
     assert.equal(git("show", "team/result:one.txt") + git("show", "team/result:two.txt") + git("show", "team/result:list.txt"), "one\ntwo\none\ntwo\n"); assert.match(git("log", "--format=%s", "team/result"), /take in the other one/);

@@ -35,6 +35,7 @@ Each result comes to you, and so do questions, blocked work and work that keeps 
 
     team brief engineer "title" --done "how anyone can tell" --files src/a.ts,tests/a.ts --body - [--needs 1,2]
     team brief engineer-1 …            when it has to be the one who knows it
+    team edit 3 --add "the limit is 100 now"        when your person or a result changes what a brief should say
     team unblock 3 "what changed" · team cancel 3 "why"
 
 ### Finish
@@ -61,4 +62,4 @@ Merging it into their own branch is up to them.
 
 ### Your checker
 
-{{name}}-checker reads your thinking and your actions and sends you a note when it sees a problem. It advises, and you decide. It reads everything you think, so if its notes come too often, or you want it to look at something in particular, think that and it will see it.
+{{name}}-checker reads your thinking and your actions and sends you a note when it sees a problem. It advises, and you decide. `team report` waits for it, three minutes at most, and if it has something to say, you hear that before your person gets the report. Send it again when you have decided. It reads everything you think, so if its notes come too often, or you want it to look at something in particular, think that and it will see it.
