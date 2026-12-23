@@ -228,6 +228,11 @@ export class Runner {
     }
   }
 
+  private looking?: Promise<unknown>;
+  /** Ask the engine where the agents work of whom that is not known yet: all at the same time, and one round for everyone who wants to know. */
+  private folders() {
+    return this.looking ??= Promise.all(this.team.store.agents().filter((x) => x.session && !x.workdir).map((n) => this.guard("folder " + n.name, async () => { const w = (await this.engine.status(n.session!)).workdir; if (w) this.setAgent(n, { workdir: real(w) }); }))).finally(() => { this.looking = undefined; });
+  }
   /** What a repo hook saw. This is the audit log, the proof that guardrails are loaded, and how direct chats reach the board.
    *  What it returns goes to the agent beside the result of its tool, which is how messages reach a busy agent, or after the
    *  summary that replaced its older context. */
@@ -236,10 +241,8 @@ export class Runner {
     if (ev.event === "SessionStart") s.run("insert or replace into guards values(?,?)", cwd, Date.now());
     const find = () => s.agents().find((x) => x.workdir && (cwd === x.workdir || cwd.startsWith(x.workdir + "/")));
     let a = find();
-    if (!a && ev.event === "Stop") { // the turn that sets an agent up can be over before anyone asked where it works
-      for (const n of s.agents().filter((x) => x.session && !x.workdir)) await this.guard("folder " + n.name, async () => { const w = (await this.engine.status(n.session!)).workdir; if (w) this.setAgent(n, { workdir: real(w) }); });
-      a = find();
-    }
+    // The turn that sets an agent up can be over before anyone asked where it works. A turn that ends waits only a few seconds, so this starts as early as possible.
+    if (!a) { const all = this.folders(); if (ev.event === "Stop") { await all; a = find(); } }
     if (!a) return "";
     if (ev.event === "Stop" && !ev.inner && !s.get("calls:" + a.name)) await this.guard("hush " + a.name, async () => this.engine.hush?.(a.session!));
     if (ev.transcript && !ev.inner) s.set("transcript:" + a.name, ev.transcript);

@@ -36,6 +36,17 @@ test("the turn that only sets an agent up is not news either, even before its fo
   const x = await team(); x.engine.workdir = (a: string) => `/w/${a}`; x.t.setGoal(you, "g"); await x.runner.tick(); assert.equal(x.store.agent("engineer-1")!.workdir, null);
   assert.equal(await ends(x, "engineer-1"), true); assert.equal(x.store.agent("engineer-1")!.workdir, "/w/engineer-1");
 });
+test("when many agents start at once, none of their first turns is news", { timeout: 5000 }, async () => {
+  const names = Array.from({ length: 8 }, (_, i) => `engineer-${i + 1}`), x = await team({}, names); x.engine.workdir = (a: string) => `/w/${a}`; x.t.setGoal(you, "g"); await x.runner.tick(); const all = x.store.agents().filter((a) => a.session && !a.workdir).length; assert.ok(all >= 8, String(all));
+  // A turn that ends waits only a few seconds for the team. So the engine is asked about all of them at the same time, and once.
+  let asked = 0, go = () => {}; const together = new Promise<void>((ok) => (go = ok)), status = x.engine.status.bind(x.engine); x.engine.status = async (id: string) => { if (++asked === all) go(); await together; return status(id); };
+  await Promise.all(names.map((n) => x.runner.hook({ event: "Stop", cwd: `/w/${n}` }))); assert.deepEqual([...x.engine.hushed].sort(), names); assert.equal(asked, all);
+});
+test("an agent's folder is looked up when its first turn starts, not when it ends", async () => {
+  const x = await team(); x.engine.workdir = (a: string) => `/w/${a}`; x.t.setGoal(you, "g"); await x.runner.tick(); assert.equal(x.store.agent("engineer-1")!.workdir, null);
+  await x.runner.hook({ event: "SessionStart", cwd: "/w/engineer-1" }); await new Promise((r) => setTimeout(r, 20)); assert.equal(x.store.agent("engineer-1")!.workdir, "/w/engineer-1");
+  x.store.run("update agents set workdir=null where name='engineer-2'"); assert.equal(await ends(x, "engineer-2"), true); // and again for whoever joins later
+});
 test("an engine that cannot do this, or fails at it, changes nothing for the agent", async () => {
   const x = await running(); x.engine.hush = async () => { throw new Error("no access"); }; for (let i = 0; i < 2; i++) assert.equal(await x.runner.hook({ event: "Stop", cwd: "/w/engineer-1" }), "");
   assert.equal(x.store.all("select * from log where kind='error' and data like '%no access%'").length, 1);

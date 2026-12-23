@@ -25,8 +25,9 @@ export function withGuardrails(settings: any, protect: string[]): any {
   return s;
 }
 
-/** Claude Code reports a background command that ended the way a person would write to the session. What is left is what they said. */
-const said = (prompt?: string) => { const s = prompt?.replace(/<task-notification>[\s\S]*?<\/task-notification>/g, ""); return s === prompt ? prompt : s!.trim() || undefined; };
+/** Claude Code reports a background command that ended, or what an agent's own helper found, the way a person would write to the session. What is left is what
+ *  they said. A helper's report is indented, so only a line that starts with the end mark is its end. */
+const said = (prompt?: string) => { const s = prompt?.replace(/<task-notification>[\s\S]*?<\/task-notification>|^<agent-message\b[^>]*>\n[\s\S]*?\n<\/agent-message>/gm, ""); return s === prompt ? prompt : s!.trim() || undefined; };
 
 export function readHook(h: any): { event: string; cwd: string; tool?: string; input?: string; prompt?: string; inner: boolean; transcript?: string; forgot: boolean } {
   return { event: h.hook_event_name, cwd: h.cwd, tool: h.tool_name, input: h.tool_input && JSON.stringify(h.tool_input).slice(0, 2000), prompt: said(h.prompt), inner: !!h.agent_id, transcript: h.transcript_path, // agent_id: a subagent did this, not the agent itself
