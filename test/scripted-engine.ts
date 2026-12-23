@@ -44,6 +44,7 @@ export default function scripted(ctx: Context): Engine {
       const m = text.match(/Check task (\d+)/); await run(m ? `pass ${m[1]} "looked at the commit"` : `done ${id} "both are there"`);
     } else if (id) { // an engineer
       const name = text.match(/^\d+  working  \S+  (\w+)$/m)![1]; await sh(s.dir, text.match(/`(git switch [^`]+)`/)![1]);
+      const wait = await run(`wait 5 "the other one"`), said = await run("tasks"); if (!/woken in 5 minutes/.test(wait) || !said.includes(`${s.agent} waits until`)) throw new Error(`waiting did not work: ${wait}\n${said}`);
       // Both engineers add a line to list.txt, so whoever is second meets a real conflict and keeps both lines.
       const handIn = (args: string): Promise<string> => run(`done ${id} ${args}`).catch(async (e) => {
         if (/^not yet|team: not yet/m.test(e.message) && /From your checker/.test(e.message)) return handIn(args); // it has heard its checker, and decides to go on

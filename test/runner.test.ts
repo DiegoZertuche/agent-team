@@ -130,21 +130,54 @@ test("a second check points at what changed since the first", async () => {
 
 // ---- agents that stop or die ----
 
-test("an agent that walks away from its brief is reminded twice, then whoever asked decides", async () => {
-  const x = await running(); x.t.brief(r1, B("one")); x.t.addAgent("researcher-1", "researcher"); x.store.run("update tasks set created_by='researcher-1'"); await x.runner.tick();
-  await ticks(x); assert.match(boxes(x, "engineer-1").at(-1)!, /still have task 1/); assert.equal(x.store.task(1)!.holder, "engineer-1");
-  await x.runner.tick(); assert.equal(x.store.task(1)!.state, "blocked"); assert.match([...wakes(x, "researcher-1"), ...boxes(x, "researcher-1")].join(), /stopped twice without finishing/);
+const later = (x: any, a: string, n: number) => { const w = JSON.parse(x.store.get("wait:" + a)); x.store.set("wait:" + a, JSON.stringify({ ...w, until: w.until - n * 60_000 })); };
+const acts = (x: any, a: string) => x.runner.hook({ event: "PreToolUse", cwd: `/w/${a}`, tool: "Bash", input: "{}" });
+const asked = (x: any, a: string) => boxes(x, a).filter((m) => /waiting, stuck or done/.test(m)).length;
+test("an agent that stops with work left is asked how it stands, and keeps its brief however often that happens", async () => {
+  const x = await running(); x.t.brief(lead, B("one")); await ticks(x);
+  assert.equal(asked(x, "engineer-1"), 1); for (const r of [/still have task 1/, /team wait/, /team block/, /team done/]) assert.match(boxes(x, "engineer-1").at(-1)!, r);
+  for (let i = 0; i < 6; i++) { await acts(x, "engineer-1"); await x.runner.tick(); }
+  assert.equal(asked(x, "engineer-1"), 7); assert.deepEqual([x.store.task(1)!.state, x.store.task(1)!.holder], ["working", "engineer-1"]); assert.ok(!boxes(x, "coordinator").some((m) => /without doing anything/.test(m)));
+});
+test("when it does nothing at all after being asked, the coordinator hears it once, and decides", async () => {
+  const x = await running({}, ["engineer-1", "researcher-1"]); x.t.brief(lead, B("one")); x.store.run("update tasks set created_by='researcher-1'"); await ticks(x, 9);
+  assert.equal(asked(x, "engineer-1"), 3); assert.deepEqual([x.store.task(1)!.state, x.store.task(1)!.holder], ["working", "engineer-1"]);
+  const l = boxes(x, "coordinator").filter((m) => /engineer-1 has stopped three times without doing anything/.test(m)); assert.equal(l.length, 1); assert.match(l[0], /task 1[\s\S]*@engineer-1[\s\S]*team cancel 1/);
+  await acts(x, "engineer-1"); await ticks(x); assert.ok(asked(x, "engineer-1") > 3); // it is back, so it is asked again
+});
+test("an agent says what it waits for and how long, is left alone until then, and is woken when the time is over", async () => {
+  const x = await running(); x.t.brief(lead, B("one")); await x.runner.tick(); assert.match(x.t.wait(e1, 30, "the training run"), /30 minutes[\s\S]*earlier[\s\S]*End your turn/); const n = boxes(x, "engineer-1").length;
+  assert.match(x.t.describe(x.store.task(1)!), /engineer-1 waits until \d\d:\d\d for the training run/); await ticks(x, 5); assert.equal(boxes(x, "engineer-1").length, n);
+  assert.ok(!boxes(x, "coordinator").some((m) => /Everyone is idle/.test(m))); // someone waits, so the team has not come to a stop
+  later(x, "engineer-1", 31); await x.runner.tick(); assert.match(boxes(x, "engineer-1").at(-1)!, /time you asked for is over[\s\S]*the training run[\s\S]*team wait/); assert.equal(x.store.get("wait:engineer-1"), null); assert.doesNotMatch(x.t.describe(x.store.task(1)!), /waits/);
+});
+test("a message wakes an agent that waits, and it is still woken when the time is over", async () => {
+  const x = await running(); x.t.brief(lead, B("one")); await x.runner.tick(); x.t.wait(e1, 30, "the run"); await x.t.post(e2, "@engineer-1 look"); await ticks(x); assert.match(boxes(x, "engineer-1").at(-1)!, /look/);
+  const n = boxes(x, "engineer-1").length; await ticks(x, 3); assert.equal(boxes(x, "engineer-1").length, n); later(x, "engineer-1", 31); await x.runner.tick(); assert.match(boxes(x, "engineer-1").at(-1)!, /the run/);
+});
+test("what an agent waited for does not wake it once that work is out of its hands", async () => {
+  const x = await running(); x.t.brief(lead, B("one", { verify: false })); await x.runner.tick(); x.t.wait(e1, 30, "the run"); await x.t.done(e1, 1, "ok"); later(x, "engineer-1", 31); const n = boxes(x, "engineer-1").length; await ticks(x, 2);
+  assert.equal(boxes(x, "engineer-1").length, n); assert.equal(x.store.get("wait:engineer-1"), null);
+});
+test("a wait needs a time, a reason and some work, and only the coordinator can wait without a brief", async () => {
+  const x = await running(); for (const n of [0, -5, NaN, 1441]) assert.throws(() => x.t.wait(e1, n, "x"), /how many minutes/); assert.throws(() => x.t.wait(e1, 5, "x"), /no task[\s\S]*end your turn/);
+  x.t.brief(lead, B("one")); await x.runner.tick(); assert.throws(() => x.t.wait(e1, 5, " "), /what you wait for/); x.t.wait(lead, 5, "the review"); later(x, "coordinator", 6); await x.runner.tick(); assert.match(boxes(x, "coordinator").at(-1)!, /the review/);
+});
+test("whoever asked a question waits for the answer, an hour at most", async () => {
+  const x = await running(); x.t.brief(lead, B("one")); await x.runner.tick(); assert.match(await x.t.ask(e1, "tabs?"), /an hour/); x.engine.of("coordinator").status.state = "busy"; const n = boxes(x, "engineer-1").length; await ticks(x, 4); assert.equal(boxes(x, "engineer-1").length, n);
+  later(x, "engineer-1", 61); await x.runner.tick(); assert.match(boxes(x, "engineer-1").at(-1)!, /Nobody has answered[\s\S]*tabs\?/);
+  await x.t.ask(e1, "or spaces?"); await x.t.post(lead, "@engineer-1 spaces"); await ticks(x); assert.equal(x.store.get("wait:engineer-1"), null); // it has its answer
 });
 test("a verifier that walks away is replaced by a new one, but not forever", async () => {
   const x = await running({ review_attempts: 2 }); x.t.brief(lead, B("one")); await x.runner.tick(); await x.t.done(e1, 1, "ok"); await ticks(x);
-  await ticks(x, 2); assert.match(boxes(x, "verifier-1").at(-1)!, /still have task 1/); await ticks(x, 2);
-  assert.deepEqual([x.store.agent("verifier-1")!.state, x.store.task(1)!.reviewer], ["stopped", "verifier-2"]); await ticks(x, 5);
+  await ticks(x, 2); assert.match(boxes(x, "verifier-1").at(-1)!, /still have task 1/); assert.match(boxes(x, "verifier-1").at(-1)!, /team pass/); await ticks(x, 3);
+  assert.deepEqual([x.store.agent("verifier-1")!.state, x.store.task(1)!.reviewer], ["stopped", "verifier-2"]); await ticks(x, 7);
   assert.deepEqual([x.store.agent("verifier-2")!.state, x.store.task(1)!.state], ["stopped", "blocked"]); assert.equal(x.store.agent("verifier-3"), undefined);
 });
-test("an agent that waits for an answer, or for a brief it wrote, keeps its own", async () => {
-  const x = await running({}, ["engineer-1", "engineer-2", "researcher-1"]); x.t.brief(lead, { to: "researcher", title: "q", done: "d", files: [] }); await x.runner.tick(); const n = boxes(x, "researcher-1").length;
-  await x.t.post(r1, "@engineer-2 does this format work for you?"); x.engine.of("engineer-2").status.state = "busy"; await ticks(x, 5); assert.equal(boxes(x, "researcher-1").length, n);
-  await x.t.post(e2, "@researcher-1 yes"); await x.runner.tick(); assert.match(boxes(x, "researcher-1").at(-1)!, /> @researcher-1 yes/);
+test("an agent that waits for a brief it wrote keeps its own, and is not asked", async () => {
+  const x = await running({}, ["engineer-1", "engineer-2", "researcher-1"]); x.t.brief(lead, { to: "researcher", title: "q", done: "d", files: [] }); await x.runner.tick();
+  assert.match(await x.t.post(r1, "@engineer-2 does this format work for you?"), /cannot go on until they answer[\s\S]*team wait/); x.t.wait(r1, 60, "engineer-2"); const n = boxes(x, "researcher-1").length; x.engine.of("engineer-2").status.state = "busy"; await ticks(x, 5); assert.equal(boxes(x, "researcher-1").length, n);
+  await x.t.post(e2, "@researcher-1 yes"); await x.runner.tick(); assert.match(boxes(x, "researcher-1").at(-1)!, /> @researcher-1 yes/); x.store.set("wait:researcher-1", null);
   x.t.brief(r1, B("try")); x.engine.onMessage = (a) => { if (a === "engineer-1") x.engine.of(a).status.state = "busy"; }; const m = boxes(x, "researcher-1").length; await ticks(x, 5);
   assert.equal(boxes(x, "researcher-1").length, m); assert.equal(x.store.task(1)!.holder, "researcher-1"); // its own brief is under way
   await x.t.done(e1, 2, "ok"); x.engine.of("engineer-1").status.state = "idle"; await ticks(x); await x.t.pass(v1, 2, "ok"); await x.runner.tick(); assert.match(boxes(x, "researcher-1").at(-1)!, /finished what you asked for/);
@@ -223,7 +256,7 @@ test("a checker that is still reading gets the next steps when it is done", asyn
 test("a checker starts over with a new session of its agent, and follows only the agent itself", async () => {
   const x = await watched(), c = "engineer-1-checker"; did(x, "engineer-1", "a", "b", "c"); await ticks(x); x.activity.set("/t/other", ["new session"]);
   await x.runner.hook({ event: "PreToolUse", cwd: "/w/engineer-1", transcript: "/t/other" }); await x.runner.hook({ event: "PreToolUse", cwd: "/w/engineer-1", transcript: "/t/helper", inner: true });
-  x.store.set("waiting:engineer-1", "1"); x.engine.of("engineer-1").status.state = "idle"; await ticks(x); assert.match(boxes(x, c).at(-1)!, /new session/);
+  x.t.wait(e1, 60, "x"); x.engine.of("engineer-1").status.state = "idle"; await ticks(x); assert.match(boxes(x, c).at(-1)!, /new session/);
 });
 test("a checker with nothing to read does not keep the team from being quiet", async () => {
   const x = await running({}, []); x.t.brief(lead, B("a")); await ticks(x); x.t.cancel(lead, 1); await ticks(x, 6);
@@ -296,7 +329,7 @@ test("a team that stalls wakes the coordinator once, then the person once", asyn
   assert.equal(boxes(x, "coordinator").filter((m) => /Everyone is idle/.test(m)).length, 1); assert.equal(x.t.openAsks().filter((q) => /gone quiet/.test(q.text)).length, 1);
 });
 test("if everyone waits for each other, the coordinator is woken", async () => {
-  const x = await running(); x.t.brief(lead, B("one")); await x.runner.tick(); await x.t.post(e1, "@engineer-2 ?"); await ticks(x, 4); assert.match(boxes(x, "coordinator").at(-1)!, /Everyone is idle/);
+  const x = await running(); x.t.brief(lead, B("one")); await x.runner.tick(); await x.t.ask(e1, "tabs?"); await ticks(x, 4); assert.match(boxes(x, "coordinator").at(-1)!, /Everyone is idle/); // it was asked, and ended its turn without an answer
 });
 
 test("what the person tells an agent directly is copied to the board, but the runner's own messages are not", async () => {

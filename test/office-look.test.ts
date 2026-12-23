@@ -33,6 +33,10 @@ test("what waits for the person is with the agent it is about, and says what kin
   assert.deepEqual([doing(x).coordinator, doing(x)["engineer-2"], doing(x)["engineer-1"]], ["asking", "stuck", "idle"]);
   await x.t.approve(you); assert.deepEqual(look(x.store).asks.map((a) => a.kind), ["question", "session"]);
 });
+test("an agent that waits says what for and until when, until it works again", async () => {
+  const x = await running(); x.t.brief(lead, { to: "engineer", title: "a", done: "b", files: ["a.ts"] }); await x.runner.tick(); const until = Date.now() + 30 * 60_000; x.t.wait(e1, 30, "the training run"); const seen = () => look(x.store).agents.find((a) => a.name === "engineer-1")!;
+  x.store.set("activity:engineer-1", "busy"); assert.equal(seen().doing, "working"); x.store.set("activity:engineer-1", "idle"); assert.equal(seen().doing, "waiting"); assert.equal(seen().waits!.why, "the training run"); assert.ok(Math.abs(seen().waits!.until - until) < 5000);
+});
 test("an agent that has not started, or has failed, does not look like it is resting", async () => {
   const x = await team(); assert.equal(doing(x)["engineer-1"], "arriving"); const y = await running(); y.engine.of("engineer-1").status.state = "failed"; await y.runner.tick(); assert.equal(doing(y)["engineer-1"], "broke-off"); // it is tried again
   for (const n of ["engineer-1", "coordinator"]) { dies(y, n); await y.runner.tick(); }

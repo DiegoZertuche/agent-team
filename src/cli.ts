@@ -40,6 +40,7 @@ Coordinator, researchers and engineers
   edit N [--add TEXT] [--title …] [--body …] [--done …] [--files …] [--needs …] [--verify]
                                           change a brief that is not finished; whoever works on it hears what is new
   done N TEXT [--verify]                  bring your work into the team's branch, or have a new verifier check it first
+  wait MINUTES TEXT                       say what you wait for, and be woken when the time is over
   block N TEXT · unblock N TEXT · cancel N [TEXT]
   files N A,B                             let your task change more files
   ask TEXT                                goes to whoever briefed you, and from the coordinator to you
@@ -166,6 +167,7 @@ const run: Record<string, () => Promise<string> | string> = {
   done: () => handIn({ id: num(words[0]), text: text(1), verify: !!flags.verify }), report,
   answer: () => rpc(cmd, { id: num(words[0]), text: text(1) }), tell: () => rpc(cmd, { agent: words[0], text: text(1) }),
   adopt: () => rpc(cmd, { agent: words[0], session: words[1] }), log: () => rpc(cmd, { limit: num(words[0]) }),
+  wait: () => rpc(cmd, { minutes: num(words[0]), text: text(1) }),
   read: () => rpc(cmd, { thread: flags.thread }),
   post: () => rpc(cmd, { text: text(0), thread: flags.thread }), status: () => rpc(cmd, { json: flags.json }),
 };

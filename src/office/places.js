@@ -2,7 +2,7 @@
    A figure takes up 24 above its place and 41 below, with its name and what it is doing. So these places are that far apart, or further. */
 export const RW = 585, RH = 388; // a room. It is higher when a team has more desks
 export const YOUR_DESK = [503, 46], LEAD = [70, 128], TABLE = [491, 204], COFFEE = [553, 248], DOOR = 363;
-export const SAYS = { working: "working", "asking-lead": "waiting for a colleague", review: "being checked", "awaiting-fix": "waiting for a fix", "broke-off": "will try again soon", asking: "needs you", stuck: "needs you", reporting: "the goal is met", idle: "resting", arriving: "starting" };
+export const SAYS = { working: "working", "asking-lead": "waiting for a colleague", review: "being checked", "awaiting-fix": "waiting for a fix", "broke-off": "will try again soon", waiting: "waiting", asking: "needs you", stuck: "needs you", reporting: "the goal is met", idle: "resting", arriving: "starting" };
 
 export const worker = (a) => a.role === "researcher" || a.role === "engineer";
 export const calls = (a) => a.doing === "asking" || a.doing === "reporting"; // a coordinator that has something for the person walks to them

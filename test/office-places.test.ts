@@ -25,7 +25,7 @@ test("two verifiers that wait for a fix do not stand on each other", () => {
 });
 test("nobody stands on someone else, whoever comes, goes, works, rests or checks", () => {
   let seed = 7; const pick = <T>(l: T[]) => l[(seed = (seed * 48271) % 2147483647) % l.length];
-  const does: Record<string, string[]> = { coordinator: ["idle", "working", "asking", "reporting"], researcher: ["idle", "working", "review", "asking-lead", "stuck", "arriving"], engineer: ["idle", "working", "review", "asking-lead", "stuck", "arriving"], verifier: ["idle", "working", "awaiting-fix", "stuck", "arriving"] };
+  const does: Record<string, string[]> = { coordinator: ["idle", "working", "asking", "reporting"], researcher: ["idle", "working", "review", "asking-lead", "stuck", "arriving"], engineer: ["idle", "working", "review", "asking-lead", "waiting", "stuck", "arriving"], verifier: ["idle", "working", "awaiting-fix", "stuck", "arriving"] };
   for (let team = 0; team < 60; team++) {
     let crew = [one("coordinator", "idle")], n = 0; const most = pick([4, 7, 12, 20]);
     for (let step = 0; step < 120; step++) {

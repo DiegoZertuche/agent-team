@@ -5,8 +5,9 @@ type Post = { id: string; thread: string; author: string; text: string; at: numb
 /** Where someone is in the office.
  *  asking: has something for the person. stuck: needs the person in its own session, or its session failed. reporting: the goal is met.
  *  asking-lead: waits for whoever gave it the work. review: its work is being looked at. awaiting-fix: sent work back, and looks at it again once it is fixed.
- *  broke-off: its last turn broke off, and it is tried again by itself. */
-export type Doing = "arriving" | "working" | "idle" | "review" | "awaiting-fix" | "asking-lead" | "broke-off" | "asking" | "stuck" | "reporting";
+ *  broke-off: its last turn broke off, and it is tried again by itself.
+ *  waiting: it said what it waits for, and until when. */
+export type Doing = "arriving" | "working" | "idle" | "review" | "awaiting-fix" | "asking-lead" | "broke-off" | "waiting" | "asking" | "stuck" | "reporting";
 /** What the person can do about something. plan, review: approve, or say what to change. question: answer. session: go there. restart, resume: one click. board: write in the thread. */
 export type AskKind = "plan" | "review" | "question" | "session" | "restart" | "resume" | "board";
 
@@ -29,9 +30,10 @@ export function look(store: Store) {
   const agent = (a: Agent) => {
     const task = tasks.find((t) => t.holder === a.name && ["working", "blocked", "review"].includes(t.state)) ?? tasks.find((t) => t.reviewer === a.name && t.state === "review") ?? tasks.find((t) => t.reviewer === a.name && t.state !== "done");
     const busy = store.get("activity:" + a.name) === "busy", question = busy ? "" : unanswered(a, task, posts);
+    const w = JSON.parse(store.get("wait:" + a.name) ?? "null"), waits = w && !w.asked && (w.task === null || w.task === task?.id) ? { why: w.why as string, until: w.until as number } : null;
     const doing: Doing = asks.some((q) => q.who === a.name) ? (a.role === "coordinator" ? "asking" : "stuck") : ["failed", "unguarded"].includes(a.state) ? "stuck" : store.get("broke:" + a.name) ? "broke-off" : a.state !== "active" ? "arriving"
-      : busy ? "working" : a.role === "coordinator" && goal_state === "finished" ? "reporting" : question ? "asking-lead" : task?.state === "review" && task.holder === a.name ? "review" : task && task.reviewer === a.name && task.state !== "review" ? "awaiting-fix" : "idle";
-    return { name: a.name, role: a.role, watches: a.watches, state: a.state, doing, question, steps: steps.get(a.name) ?? [], task: task && { id: task.id, title: task.title, state: task.state, body: cut(task.body, LONG), files: task.files } };
+      : busy ? "working" : a.role === "coordinator" && goal_state === "finished" ? "reporting" : question ? "asking-lead" : waits ? "waiting" : task?.state === "review" && task.holder === a.name ? "review" : task && task.reviewer === a.name && task.state !== "review" ? "awaiting-fix" : "idle";
+    return { name: a.name, role: a.role, watches: a.watches, state: a.state, doing, question, waits, steps: steps.get(a.name) ?? [], task: task && { id: task.id, title: task.title, state: task.state, body: cut(task.body, LONG), files: task.files } };
   };
   return {
     goal: store.get("goal"), goal_state, paused: !!store.get("paused"), branch: store.get("branch") ?? "", asks, posts,

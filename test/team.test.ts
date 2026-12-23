@@ -497,12 +497,12 @@ test("what is too long to stand beside a tool's result waits for the end of the 
   await x.t.tell(you, "engineer-1", "wordy ".repeat(3000)); assert.match(await tool(x, "engineer-1"), /wordy/); // except from the person
 });
 test("news about something else does not end the wait for an answer", async () => {
-  const x = await running(); x.t.brief(lead, B("one", { to: "engineer-1" })); await x.runner.tick(); const s = x.engine.of("engineer-1").status; s.state = "busy"; await x.t.post(e1, "@engineer-2 which name?"); await x.runner.tick();
+  const x = await running(); x.t.brief(lead, B("one", { to: "engineer-1" })); await x.runner.tick(); const s = x.engine.of("engineer-1").status; s.state = "busy"; await x.t.ask(e1, "which name?"); await x.runner.tick();
   x.t.wake("engineer-1", "task 9 is in"); assert.match(await tool(x, "engineer-1"), /task 9/); s.state = "idle"; const n = x.engine.of("engineer-1").inbox.length; await x.runner.tick(); assert.equal(x.engine.of("engineer-1").inbox.length, n);
   x.t.wake("engineer-1", "task 10 is in"); await x.runner.tick(); await x.runner.tick(); assert.equal(x.engine.of("engineer-1").inbox.length, n + 1); // woken for that, and still not told to get on with it
 });
 test("an answer that arrives while an agent works means that it no longer waits for one", async () => {
-  const x = await running(); x.t.brief(lead, B("one")); await x.runner.tick(); const s = x.engine.of("engineer-1").status; s.state = "busy"; await x.t.post(e1, "@engineer-2 which name?"); await x.t.post(e2, "@engineer-1 read"); await x.runner.tick();
+  const x = await running(); x.t.brief(lead, B("one")); await x.runner.tick(); const s = x.engine.of("engineer-1").status; s.state = "busy"; await x.t.ask(e1, "which name?"); await x.t.post(lead, "@engineer-1 read"); await x.runner.tick();
   assert.match(await tool(x, "engineer-1"), /read/); s.state = "idle"; await x.runner.tick(); assert.match(x.engine.of("engineer-1").inbox.at(-1)!, /still have task 1/);
 });
 test("work cannot be handed in past something the person just said", async () => {

@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id), cv = $("floor"), ctx = cv.getCont
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const MONO = '"IBM Plex Mono",monospace', DISP = '"Bricolage Grotesque",sans-serif', TAU = Math.PI * 2;
 const C = Object.fromEntries(["bg", "surface", "ink", "muted", "line", "floor", "rug", "desk", "t0", "t1", "t2", "visor", "eye", "work", "post", "review", "alert", "idle", "accent"].map((k) => [k, getComputedStyle(document.documentElement).getPropertyValue("--" + k).trim()]));
-const RING = { working: C.work, "asking-lead": C.post, review: C.review, "awaiting-fix": C.idle, "broke-off": C.idle, asking: C.alert, stuck: C.alert, reporting: C.work, idle: C.idle, arriving: C.idle };
+const RING = { working: C.work, "asking-lead": C.post, review: C.review, "awaiting-fix": C.idle, "broke-off": C.idle, waiting: C.idle, asking: C.alert, stuck: C.alert, reporting: C.work, idle: C.idle, arriving: C.idle };
 const rnd = (a, b) => a + Math.random() * (b - a), clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 /* ---------- who is where ---------- */
@@ -142,7 +142,7 @@ function drawAgent(a, now) {
 function label(a) {
   const strong = hover === a.id || (sel.kind === "agent" && sel.id === a.id); if (a.role === "checker" && !strong) return; // the one beside it already has its name
   write(a.name, a.x, a.y + 31, `${strong ? 600 : 500} 10px ${MONO}`, C.ink, "center");
-  if (cam.s > 1.35 && a.role !== "checker") write(clip(a.room.d.up ? SAYS[a.doing] : "stopped", 26), a.x, a.y + 40, "400 7.5px " + MONO, C.muted, "center");
+  if (cam.s > 1.35 && a.role !== "checker") write(clip(says(a), 26), a.x, a.y + 40, "400 7.5px " + MONO, C.muted, "center");
 }
 function bubble(a, now) {
   if (now > a.bubbleUntil || !a.bubble || outFront(a)) return;
@@ -262,7 +262,8 @@ function askCard(r, q) {
   };
   return `<section class="ask">${rich(q.text)}${(how[q.kind === "review" ? "plan" : q.kind] ?? how.question)()}${told(key)}</section>`;
 }
-const pill = (a) => `<span class="pill ${a.room.d.up ? a.doing : "idle"}">${a.room.d.up ? SAYS[a.doing] : "stopped"}</span>`;
+const says = (a) => (!a.room.d.up ? "stopped" : a.waits && a.doing === "waiting" ? `waiting until ${new Date(a.waits.until).toTimeString().slice(0, 5)}` : SAYS[a.doing]);
+const pill = (a) => `<span class="pill ${a.room.d.up ? a.doing : "idle"}">${says(a)}</span>`;
 const goalForm = (r) => (r.d.up && (r.d.goal_state !== "active") ? form(`${r.id}/goal`, "goal", r.id, {}, "What do you want done? Say why, how you will know it is done, and what to leave alone", r.d.goal ? "Set the next goal" : "Set the goal") + told(`${r.id}/goal`) : told(`${r.id}/goal`));
 const down = (r) => (r.d.up ? "" : '<p class="said bad">The program that runs this team has stopped. Nothing is lost: run <code>team up</code> in its folder.</p>');
 const post = (p) => `<time>${clock(p.at)} ${esc(p.author)}</time>${rich(clip(p.text, 1200))}`;
@@ -272,7 +273,7 @@ function panel() {
     const a = agents.get(sel.id); if (!a || a.leaving) { sel = view && view !== "free" ? { kind: "room", id: view } : { kind: "front" }; return panel(); }
     const r = a.room, asks = r.d.asks.filter((q) => q.who === a.name), checker = r.d.agents.find((x) => x.watches === a.name), notes = r.d.notes.filter((n) => n.to === a.name || n.by === a.name), key = `${r.id}/${a.name}`;
     return `<h2>${esc(a.name)}</h2><p class="where">${a.role}${a.watches ? `, follows ${esc(a.watches)}` : ""} in ${esc(r.name)}</p>${pill(a)}${down(r)}${asks.map((q) => askCard(r, q)).join("")}
-      ${a.doing === "reporting" ? `<h3>Its report</h3>${rich(r.d.report)}` : ""}${a.question ? `<h3>${a.task?.state === "blocked" ? "Blocked, because" : "Asked"}</h3>${rich(a.question)}` : ""}
+      ${a.doing === "reporting" ? `<h3>Its report</h3>${rich(r.d.report)}` : ""}${a.doing === "waiting" && a.waits ? `<h3>Waiting for</h3>${rich(a.waits.why)}` : ""}${a.question ? `<h3>${a.task?.state === "blocked" ? "Blocked, because" : "Asked"}</h3>${rich(a.question)}` : ""}
       ${worker(a) || a.role === "verifier" ? `<h3>Current brief</h3>${a.task ? `<b>${esc(a.task.title)}</b>${a.task.body ? `<details data-open="${esc(key)}/brief"><summary>What was asked</summary>${rich(a.task.body)}</details>` : ""}` : '<p class="where">none</p>'}` : ""}
       <h3>Latest steps</h3>${list([...a.steps].reverse().map((s) => `<time>${clock(s.at)}</time>${esc(s.text)}`))}
       ${checker || a.role === "checker" ? `<h3>Notes from ${a.role === "checker" ? "it" : "its checker"}</h3>${list([...notes].reverse().map((n) => `<time>${clock(n.at)}</time>${rich(n.text)}`))}` : ""}

@@ -47,6 +47,7 @@ export async function command(team: Team, by: Actor, cmd: string, a: Args = {}):
     case "pass": return team.pass(by, id(a), text(a));
     case "fail": return team.fail(by, id(a), text(a));
     case "block": return team.block(by, id(a), text(a));
+    case "wait": return team.wait(by, Number(a.minutes), text(a));
     case "unblock": return team.unblock(by, id(a), text(a));
     case "cancel": return team.cancel(by, id(a), text(a));
 
