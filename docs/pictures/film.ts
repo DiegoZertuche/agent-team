@@ -1,4 +1,4 @@
-/** One goal from the plan to the finished branch, as frames for the animation in the README. */
+/** One goal from the plan to the finished work, as frames for the animation in the README. */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stage } from "./stage.ts";
@@ -9,7 +9,7 @@ const FRAME = 100, SAYS = [
   "You say yes. Every piece of work gets an agent, with a checker beside it.",
   "They tell each other what they find, and ask when they are stuck.",
   "Finished work can go to a verifier that has never seen it before.",
-  "The goal is met. You get one branch to merge, and a report.",
+  "The goal is met. The work is ready to merge, and you get a report.",
 ];
 
 export async function film(dir: string) {

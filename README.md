@@ -19,7 +19,7 @@
   <a href="docs/safety.md">Safety</a>
 </p>
 
-You tell a coordinator what you want. It asks what it needs to know, comes back with a plan, and waits for your yes. Then researchers, engineers and verifiers work on your repo at the same time, each in its own copy, and you get **one finished branch**.
+You tell a coordinator what you want. It asks what it needs to know, comes back with a plan, and waits for your yes. Then researchers, engineers and verifiers work on your repo at the same time, each in its own copy, and you get finished work **the way you want it: in one branch, in several, or as pull requests**.
 
 <p align="center">
   <img src="docs/images/team-at-work.webp" alt="The office of a team, from the plan to the finished goal: agents take their desks, talk at the board, bring work to the review table, and the coordinator reports" width="860">
@@ -30,7 +30,7 @@ You tell a coordinator what you want. It asks what it needs to know, comes back 
 - **You talk to one agent, or to any of them.** The coordinator is the only one that comes to you. You can still walk up to anyone, and it cannot hand in work before it has heard you.
 - **They work like colleagues.** They post what they find on a board, ask each other, and agree on who changes what. You can read all of it and join in.
 - **Someone always looks along.** A checker follows each agent and speaks up when something looks wrong. A verifier that has seen none of the history can test finished work.
-- **Your branch is left alone.** The result is in `team/result`. You merge it when you are happy with it. The team never pushes.
+- **You choose how the work arrives.** The coordinator asks if you want one branch, several, or pull requests. If the team finds a better way to split the work later, it asks you. Your own branches stay as they are, merging is up to you, and nothing leaves your computer unless you allow pull requests.
 - **The coordinator decides how big the team gets.** You can choose how many agents work at the same time.
 
 > [!NOTE]
@@ -103,7 +103,7 @@ Say what should happen and why, how you will know it is done, and what to leave 
 | :-: | --- | --- |
 | <img src="docs/images/role-coordinator.png" width="64" alt=""> | **Coordinator** | Takes the goal from you, briefs the others, checks that the goal is met and tells you. It merges nothing itself. The only one that comes to you. |
 | <img src="docs/images/role-researcher.png" width="64" alt=""> | **Researcher** | Finds things out: how something works, why it breaks, which way is best. |
-| <img src="docs/images/role-engineer.png" width="64" alt=""> | **Engineer** | Builds, checks its own work, and brings it into the team's branch. |
+| <img src="docs/images/role-engineer.png" width="64" alt=""> | **Engineer** | Builds, checks its own work, and brings it into the branch it is for. |
 | <img src="docs/images/role-verifier.png" width="64" alt=""> | **Verifier** | Checks one finished piece of work when someone asks for that, and then leaves. It is always a new one, so it has seen none of the history. |
 | <img src="docs/images/role-checker.png" width="64" alt=""> | **Checker** | Follows one of the others while it works, except a verifier, reads what it thinks and does, and sends it a note when something looks wrong. It gives advice and cannot stop anyone. |
 
@@ -114,10 +114,10 @@ Say what should happen and why, how you will know it is done, and what to leave 
 ## How work moves
 
 <p align="center">
-  <img src="docs/images/flow.png" alt="You give a goal, the coordinator plans and writes briefs, researchers and engineers work side by side with a checker each, the check runs on every version, and all of it comes together in one branch. Everyone talks on the board" width="100%">
+  <img src="docs/images/flow.png" alt="You give a goal, the coordinator plans and writes briefs, researchers and engineers work side by side with a checker each, the check runs on every version, and the work arrives in one branch, in several, or as pull requests. Everyone talks on the board" width="100%">
 </p>
 
-A **brief** starts a job: what is needed, why, and how anyone can tell it is finished. The **board** is for talk while the work goes on. Nothing is locked, so two agents can change the same file, and whoever is second takes in the first one's work and runs the check again. [All of it, in detail](docs/how-it-works.md).
+A **brief** starts a job: what is needed, why, and how anyone can tell it is finished. The **board** is for talk while the work goes on. Nothing is locked, so two agents can change the same file, and whoever is second in a branch takes in the first one's work and runs the check again. [All of it, in detail](docs/how-it-works.md).
 
 ## The office
 
@@ -129,7 +129,7 @@ Every team on your computer has a room. You see who is working, who waits for wh
 
 ## Safety
 
-No agent gets work until its session has shown that the guardrails run, and one with full access gets no work at all. They block commands that cannot be undone and anything that leaves the repo, such as `git push`, and every action is logged.
+No agent gets work until its session has shown that the guardrails run, and one with full access gets no work at all. They block commands that cannot be undone and anything that leaves the repo, such as `git push`, and every action is logged. If you want pull requests, you turn them on with `team prs on`, and then the team can put online only the branches it made.
 
 These rules keep honest agents from making mistakes. **They are not a wall**, because all agents run as your user on your computer. [What the team can reach, and what it keeps](docs/safety.md).
 

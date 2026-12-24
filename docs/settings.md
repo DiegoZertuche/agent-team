@@ -53,6 +53,10 @@ This is kept in `.team/config.json`, where you can also set a model for everyone
 
 `model` and `effort` are for every role that nobody chose anything for. Without `coordinator_may_use` it can use any current Claude model that T3 knows, and with `[]` none. A team that is running follows a change within seconds. Agents that are here finish what they have on the model they started with, and new work goes to agents on the new one. A checker keeps its model as long as the agent it follows is here. So does the coordinator, but you can change that in its T3 thread.
 
+## Pull requests
+
+`team prs on` lets the team put the branches it made online and open pull requests for them. `team prs off` takes that back. It is kept in `.team/config.json` as `"pull_requests": true`, and it is off until you turn it on. You need GitHub's [`gh`](https://cli.github.com), signed in. [How it works](how-it-works.md#one-branch-several-or-pull-requests).
+
 ## Change the parts
 
 The same file picks the connectors:

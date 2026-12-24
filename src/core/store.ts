@@ -14,7 +14,7 @@ create table if not exists tasks(
   verify integer not null default 0,
   needs text not null default '[]', files text not null default '[]', evidence text not null default '', note text not null default '',
   commit_id text not null default '', attempts integer not null default 0,
-  base text not null default '', sent_back text not null default '', branch text not null default '',
+  base text not null default '', sent_back text not null default '', branch text not null default '', target text not null default '',
   passed text not null default '', verdict text not null default '');
 create table if not exists wakes(
   id integer primary key autoincrement, agent text not null, text text not null, at integer not null,
@@ -43,7 +43,9 @@ export class Store {
     const { user_version: v } = this.one("pragma user_version")!;
     if (v !== VERSION && this.one("select 1 from sqlite_master where type='table'")) throw new Error(`${file} is from an earlier version of agent-team. Move it somewhere else to start again`);
     if (readOnly) return;
-    this.db.exec(SCHEMA); this.db.exec(`pragma user_version=${VERSION}`);
+    this.db.exec(SCHEMA);
+    if (!this.all("pragma table_info(tasks)").some((c) => c.name === "target")) this.db.exec("alter table tasks add column target text not null default ''"); // a team from before its work could go into several branches
+    this.db.exec(`pragma user_version=${VERSION}`);
   }
   all(sql: string, ...a: any[]): Row[] { return this.db.prepare(sql).all(...a) as Row[]; }
   one(sql: string, ...a: any[]): Row | undefined { return this.db.prepare(sql).get(...a) as Row | undefined; }
@@ -67,4 +69,4 @@ export class Store {
   task(id: number): Task | undefined { const r = this.one("select * from tasks where id=?", id); return r && toTask(r); }
   close() { this.db.close(); }
 }
-function toTask(r: Row): Task { return { ...r, verify: !!r.verify, needs: JSON.parse(r.needs), files: JSON.parse(r.files) } as Task; }
+function toTask(r: Row): Task { return { ...r, target: r.target ?? "", verify: !!r.verify, needs: JSON.parse(r.needs), files: JSON.parse(r.files) } as Task; }

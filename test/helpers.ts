@@ -21,6 +21,7 @@ export async function team(limits: Partial<Limits> = {}, names = ["engineer-1", 
   const code = {
     free(b: string) { let n = b; for (let i = 2; repo.branches.includes(n); i++) n = `${b}-${i}`; return n; },
     begin() { const b = code.free("team/result"); repo.branches.push(b); return b; },
+    make(b: string) { repo.branches.push(b); }, fine: () => true, names: () => repo.branches, clash: () => [],
     exists: (b: string) => repo.branches.includes(b), at: (ref: string, dir?: string) => (dir ? repo.head : (ref === "HEAD" && repo.mine) || repo.tip), dirty: () => repo.dirty,
     has: (c: string, older: string) => { if (repo.gone.includes(older)) throw new Error(`bad object ${older}`); return code.holds(c, older); },
     holds: (c: string, older: string) => (older === repo.tip ? !repo.behind : c !== repo.tip && repo.holds.includes(older)), changed: () => repo.changed, own: (_c: string, known: string[]) => { for (const k of known) code.has("", k); return repo.own; },

@@ -13,6 +13,7 @@ import { Refused, Team } from "./core/team.ts";
 import { follow } from "./guardrails/transcript.ts";
 import { setWish, wishesOf } from "./models.ts";
 import { playbook } from "./playbook.ts";
+import { mayOpenPrs } from "./pr.ts";
 import { config, git, home, project, settings } from "./project.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -42,6 +43,7 @@ function giveCommand(agent: string, key: string) {
   writeFileSync(wrapper(agent), `#!/bin/sh\nTEAM_KEY=${q(key)} TEAM_DIR=${q(dir)} TEAM_NODE=${q(process.execPath)} exec ${q(join(ROOT, "bin/team"))} "$@"\n`, { mode: 0o700 });
 }
 team.memoryFile = () => { try { return git(repo, "show", "HEAD:.team/memory.md"); } catch { return ""; } };
+team.mayOpen = () => mayOpenPrs(repo);
 team.onJoined = (keys) => { for (const k of keys) giveCommand(k.name, k.key); };
 if (!store.agent("coordinator")) team.onJoined(team.join("coordinator"));
 team.sized();

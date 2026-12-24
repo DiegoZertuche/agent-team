@@ -223,7 +223,7 @@ export class Runner {
     if (s.get("quiet") !== mark) {
       s.set("quiet", mark);
       t.wake(c.name, finished
-        ? `Every brief is done, and the work is in \`${t.branch()}\`. Is the goal met? Go there with \`git switch --detach ${t.branch()}\` and use the result the way your person would. Brief someone for what is missing or wrong, and a verifier for the whole if it needs one. When it is good, \`team report\` tells your person.`
+        ? `Every brief is done, and the work is in ${t.where()}. Is the goal met? Go there with \`git switch --detach ${t.where().match(/`([^`]+)`/)![1]}\` and use the result the way your person would. Brief someone for what is missing or wrong, and a verifier for the whole if it needs one. When it is good, \`team report\` tells your person.`
         : `Everyone is idle but the goal is not met. ${tasks.length ? "Look at `team tasks` and get the work moving" : "Nobody has been briefed yet"}, or ask your person.`);
     } else { // the open question this creates keeps it from being asked twice
       await t.askPerson("runner", "the team has gone quiet before the goal was met, and waking the coordinator did not change that.", "quiet");

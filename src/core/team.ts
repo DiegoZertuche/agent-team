@@ -13,8 +13,8 @@ const refuse = (why: string): never => { throw new Refused(why); };
 export type Actor = { name: string; role: Role };
 /** The project's check, as the `team` command itself ran it in the agent's checkout. */
 export type CheckRun = { commit: string; ok: boolean; output: string };
-/** What one agent asks another for. `to` is a role, or the name of an agent that is already here. */
-export type Brief = { to: string; title: string; body?: string; done: string; files: string[]; needs?: number[]; verify?: boolean; reviewer?: string };
+/** What one agent asks another for. `to` is a role, or the name of an agent that is already here. `branch` is where the finished work goes, when that is not the goal's own branch. */
+export type Brief = { to: string; title: string; body?: string; done: string; files: string[]; needs?: number[]; verify?: boolean; reviewer?: string; branch?: string };
 /** The first briefs for a goal, which the person approves together, with the roles that have to be made for them and the models that roles should run on. `needs` names the keys of earlier ones. */
 export type Plan = { roles?: { name: string; text: string }[]; models?: Record<Role, string | Choice | null>; briefs: (Omit<Brief, "to" | "needs"> & { key: string; role: string; needs?: string[] })[] };
 /** What one brief can have changed. What is left out stays as it is, and `add` goes below the body. */
@@ -66,6 +66,8 @@ export class Team {
   onWish: (role: Role, on: Choice | undefined) => void | Promise<void> = () => {};
   /** The models that the engine can run agents on. */
   models: () => Promise<Model[]> = async () => [];
+  /** Whether the person lets the team put its branches online and open pull requests. */
+  mayOpen: () => boolean = () => false;
   /** The notes as they are in the person's own branch, or "" when there are none. */
   memoryFile: () => string = () => "";
   constructor(store: Store, messages: Messages, limits: Limits, code: Code) {
@@ -411,24 +413,101 @@ export class Team {
   // ---- briefs ----
 
   waitingOn(t: Task): number[] { return t.needs.filter((n) => this.store.task(n)?.state !== "done"); }
-  /** The branch that finished work goes into. */
+  // ---- branches ----
+  // How many there are, what they are called and what goes into which is up to the agents and their person. What is kept here is that
+  // finished work is never lost, that the person's own branches stay as they are, and that everyone knows what is where.
+
+  /** The branch that finished work goes into when nobody says otherwise. */
   branch(): string { return this.store.get("branch") ?? ""; }
-  private tip() { return this.code.at(this.branch()); }
-  /** Work of others that has begun and is not in the team's branch yet. */
+  /** The branch that the work of this task goes into. */
+  private into(t: Task): string { return t.target || this.branch(); }
+  private tip(t?: Task) {
+    const b = t ? this.into(t) : this.branch();
+    if (t && !this.code.exists(b)) refuse(`\`${b}\` is not here any more, so someone may have merged and deleted it. \`team branch ${t.id} NAME\` puts this work into another one, or makes that one anew`);
+    return this.code.at(b);
+  }
+  /** Every branch for finished work that this team ever made. */
+  private ours(): string[] { return [...new Set([this.branch(), ...JSON.parse(this.store.get("branches") ?? "[]") as string[]])]; }
+  private ourOwn(name: string) { this.store.set("branches", JSON.stringify([...this.ours(), name])); }
+  /** Can work go into a branch with this name? The team only uses branches that it made. `more`: others that are about to be made. */
+  private usable(name: unknown, more: string[] = []): string {
+    if (!this.code.fine(name)) return refuse(`"${name}" cannot be the name of a branch`);
+    if (this.ours().includes(name) || more.includes(name)) return name;
+    const all = [...this.code.names(), ...more], beside = all.find((b) => b.startsWith(name + "/") || name.startsWith(b + "/"));
+    if (all.includes(name)) refuse(`there is a branch "${name}" that the team did not make, so it stays as it is. Choose another name`);
+    if (beside) refuse(`git cannot have a branch "${name}" beside "${beside}". Choose another name`);
+    return name;
+  }
+  /** Get this branch ready for work, and return what a task keeps of it. A new one starts where the goal did, so it holds only what is handed in for it. */
+  private claim(by: Actor, name?: string): string {
+    if (name === undefined || this.usable(name) === this.branch()) return "";
+    if (!this.code.exists(name)) { this.code.make(name, this.store.get("start") ?? "HEAD"); this.ourOwn(name); this.store.log(by.name, "branch", { name }); }
+    return name;
+  }
+  /** The coordinator knows what the person expects, so it decides whether they have to be asked. */
+  private asks(who: string) { return who === this.coordinator().name ? " If that changes what your person gets and they do not know yet, tell them why, and ask." : ""; }
+  /** Have the work of a task go into another branch. */
+  move(by: Actor, id: number, name: string): string {
+    const t = this.get(id), was = this.into(t);
+    if (t.holder !== by.name) this.mine(by, t);
+    if (!name?.trim()) refuse("which branch? Give its name");
+    if (!OPEN.includes(t.state)) refuse(`task ${id} is already ${t.state}, and its work is in \`${was}\`. To have it somewhere else too, brief someone for that`);
+    if (t.state === "review") refuse(`task ${id} is handed in and being checked, so this comes too late for it. Wait for the result, or cancel it`);
+    const there = this.code.exists(was), target = this.claim(by, name.trim()), now = target || this.branch();
+    if (now === was && there) return `task ${id} goes into \`${now}\` already`;
+    this.set(id, by.name, "moved", { target, passed: "" }, { from: was }); // what passed was checked with what is in the other one
+    const begun = now !== was && t.branch && t.files.length ? ` The work on it began from \`${was}\`, so it may hold more than its own changes. \`git diff ${now}...HEAD\` shows what would go in, and \`git rebase --onto ${now} ${was}\` leaves out what came from there.` : "", you = by.role === "person";
+    if (t.holder && t.holder !== by.name && t.state === "working") this.wake(t.holder, `${you ? `${FROM_YOU}, who` : by.name} moved task ${id}, which you are working on. It goes into \`${now}\` now, and not into \`${was}\`.${begun}`, you ? "you" : "change");
+    for (const who of new Set([t.created_by, this.coordinator().name])) if (who !== by.name && this.able(who)) this.wake(who, `${named(by.name)} moved task ${id} (${t.title})${who === t.created_by ? ", which you asked for" : ""}. It goes into \`${now}\` now, and not into \`${was}\`.${this.asks(who)}`);
+    return `task ${id} goes into \`${now}\` from now on.${t.holder === by.name ? begun : ""}`;
+  }
+  /** The branches that the work of this goal goes into: what is in each, what came along from others, and what is still to come. */
+  private spread() {
+    const l = this.store.tasks().filter((t) => t.id > Number(this.store.get("branch_from")) && t.files.length && t.state !== "canceled"), done = l.filter((t) => t.state === "done" && t.commit_id);
+    return [...new Set(l.length ? l.map((t) => this.into(t)) : [this.branch()])].map((name) => {
+      const tip = this.code.exists(name) ? this.code.at(name) : "", has = done.filter((t) => this.into(t) === name);
+      return { name, tip, has, also: done.filter((t) => this.into(t) !== name && has.length && tip && this.code.has(tip, t.commit_id)), coming: l.filter((t) => this.into(t) === name && t.state !== "done") };
+    });
+  }
+  /** Those that are here and have something in them, or the goal's own one when nothing is finished yet. One that builds on others comes after them. */
+  private filled() { const l = this.spread().filter((b) => b.has.length && b.tip).sort((a, b) => a.also.length - b.also.length); return l.length ? l : [{ name: this.branch(), tip: this.tip(), has: [], also: [], coming: [] }]; }
+  private holds(b: { has: Task[]; also: Task[] }): string {
+    const each = (l: Task[]) => l.map((t) => `${t.title} (task ${t.id})`).join(", ");
+    return [each(b.has) || "nothing yet", ...[...new Set(b.also.map((t) => this.into(t)))].map((from) => `and from \`${from}\`: ${each(b.also.filter((t) => this.into(t) === from))}`)].join(", ");
+  }
+  branches(): string { return this.spread().map((b) => `\`${b.name}\`: ${this.holds(b)}${this.online(b.name) ? `. Pull request: ${this.online(b.name)}` : ""}${b.tip ? "" : ". This branch is not here any more"}${b.coming.length ? `. On its way: ${b.coming.map((t) => `${t.title} (task ${t.id})`).join(", ")}` : ""}`).join("\n"); }
+  /** Someone is about to open a pull request for one of the team's branches, or has: then `url` is where it is. Returns the branch that goes online. */
+  async pr(by: Actor, name: string, title: string, url?: string): Promise<string> {
+    if (!leads(by) && !works(by.role)) refuse("the coordinator opens a pull request, or whoever did the work");
+    if (!this.mayOpen()) refuse("your person has not allowed the team to open pull requests. Only they can, with `team prs on` in their own terminal, so ask them. Until then, have the branch ready, and tell them in the report what the pull request should say");
+    if (!this.ours().includes(name) || !this.code.exists(name)) refuse(`"${name}" is not a branch of the team. \`team branches\` shows those`);
+    if (this.code.has(this.store.get("start") ?? "HEAD", this.code.at(name))) refuse(`there is nothing in \`${name}\` yet`);
+    if (!title.trim()) refuse("give the pull request a title, and say in --body what changed, why, and how it was tested");
+    if (!url) return name;
+    this.store.set("pr:" + name, url); this.store.log(by.name, "pr", { name, title, url });
+    await this.announce(by.name, `pull request for \`${name}\`: ${title.trim()}\n${url}`);
+    return url;
+  }
+  private online(name: string) { return this.store.get("pr:" + name); }
+  /** Where the finished work is, in a few words. */
+  where(): string { return and(this.filled().map((b) => `\`${b.name}\``)); }
+
+  /** Work of others that has begun and is not in its branch yet. */
   private underway(t: Task): Task[] {
     return this.store.tasks().filter((o) => o.id !== t.id && o.role !== "verifier" && (["working", "review", "blocked"].includes(o.state) || (o.state === "ready" && !!o.branch)));
   }
   /** What someone has to know about another task that changes the same files. */
-  private meeting(o: Task, files: string[]): string {
-    return `${o.holder ?? o.assignee ?? "someone"} also changes ${files.map((f) => `\`${f}\``).join(", ")}, for task ${o.id} (${o.title}). Agree with them on the board who changes what and who goes first. \`git diff ${this.branch()}...${o.branch}\` shows what they have committed so far. Whoever hands in second takes in the other's work.`;
+  private meeting(o: Task, files: string[], t: Task): string {
+    const there = this.into(o), apart = there !== this.into(t);
+    return `${o.holder ?? o.assignee ?? "someone"} also changes ${files.map((f) => `\`${f}\``).join(", ")}, for task ${o.id} (${o.title}). ${apart ? `That goes into another branch, \`${there}\`, so the two meet only when someone merges both. ` : ""}Agree with them on the board who changes what${apart ? "" : " and who goes first"}. \`git diff ${there}...${o.branch}\` shows what they have committed so far.${apart ? "" : " Whoever hands in second takes in the other's work."}`;
   }
   /** What to know about everyone else at work on these files. They hear the same about this task, except those who already do. */
   private introduce(t: Task, files: string[], know?: number[]): string[] {
     return this.underway(t).flatMap((o) => {
       const both = shared(o.files, files);
       if (!both.length) return [];
-      if (o.state === "working" && know && !know.includes(o.id)) this.wake(o.holder!, this.meeting(t, both));
-      return [this.meeting(o, both)];
+      if (o.state === "working" && know && !know.includes(o.id)) this.wake(o.holder!, this.meeting(t, both, o));
+      return [this.meeting(o, both, t)];
     });
   }
   reviews(agent: string): Task[] { return this.store.tasks().filter((t) => t.state === "review" && t.reviewer === agent); }
@@ -466,12 +545,13 @@ export class Team {
     for (const n of b.needs ?? []) this.get(n);
     const open = this.asked(by.name).length;
     if (!leads(by) && open >= this.limits.open_briefs_per_agent) refuse(`you already have ${open} open briefs, which is the limit. Wait for some, or cancel them`);
-    const base = role === "verifier" && !leads(by) ? this.committed(by) : "";
-    const r = this.store.run("insert into tasks(title,body,role,created_by,assignee,reviewer,verify,needs,files,base) values(?,?,?,?,?,?,?,?,?,?)",
+    const base = role === "verifier" && !leads(by) ? this.committed(by) : "", fresh = b.branch !== undefined && !this.ours().includes(b.branch), target = this.claim(by, b.branch);
+    const r = this.store.run("insert into tasks(title,body,role,created_by,assignee,reviewer,verify,needs,files,base,target) values(?,?,?,?,?,?,?,?,?,?,?)",
       b.title.trim(), written(b.body, b.done), role, by.name, named?.name ?? null, b.reviewer ?? null,
-      b.reviewer || (b.verify && role !== "verifier") ? 1 : 0, JSON.stringify(b.needs ?? []), JSON.stringify(b.files), base);
+      b.reviewer || (b.verify && role !== "verifier") ? 1 : 0, JSON.stringify(b.needs ?? []), JSON.stringify(b.files), base, target);
     const id = Number(r.lastInsertRowid);
     this.store.log(by.name, "task.added", { id, title: b.title, role });
+    if (fresh && !leads(by)) this.wake(this.coordinator().name, `${by.name} made a new branch, \`${target}\`, for task ${id} (${b.title.trim()}).${this.asks(this.coordinator().name)}`);
     return this.get(id);
   }
   /** Change a brief that is not finished yet. It keeps its number, whoever has it and what waits for it. */
@@ -574,21 +654,21 @@ export class Team {
   private take(t: Task, to: string): string {
     const checks = t.role === "verifier", ours = t.branch && this.code.exists(t.branch) ? t.branch : "", same = ours && t.assignee === to; // it goes on where it was
     const branch = !t.files.length ? "" : same ? ours : this.code.free(`team/task-${t.id}`);
-    this.set(t.id, "core", "given", { state: "working", holder: to, branch, ...(checks && !t.base && { base: this.tip() }) });
+    this.set(t.id, "core", "given", { state: "working", holder: to, branch, ...(checks && !t.base && { base: this.tip(t) }) });
     return checks ? `The work is at commit ${this.get(t.id).base}. Go there with: git switch --detach ${this.get(t.id).base}`
-      : branch ? `${same ? "Your work is on its own branch" : ours ? "Someone began this. Go on from their work, on a branch of your own" : "Do it on a branch of its own, which starts from everything the team has finished"}: \`git switch ${same ? branch : `-c ${branch} ${ours || this.branch()}`}\``
-      : `To see everything the team has finished: \`git switch --detach ${this.branch()}\``;
+      : branch ? `${same ? "Your work is on its own branch" : ours ? "Someone began this. Go on from their work, on a branch of your own" : "Do it on a branch of its own, which starts from what is finished in \`${this.into(t)}\`, where yours goes too"}: \`git switch ${same ? branch : `-c ${branch} ${ours || this.into(t)}`}\``
+      : `To see what the team has finished${t.target ? "" : ` (it is in ${this.where()})`}: \`git switch --detach ${t.target || this.filled()[0].name}\``;
   }
   /** Write to whoever has the task now. `together`: the tasks that were given out in the same go. */
   private give(t: Task, to: string, start: string, together: number[]) {
     const now = this.get(t.id), others = t.role === "verifier" ? [] : this.underway(now), meet = this.introduce(now, now.files, t.branch ? undefined : together);
-    const head = t.passed ? `Task ${t.id} passed its check. The team's branch has moved on since, so bring your work up to date: take in the branch with \`git merge ${this.branch()}\`, see that both still work, and \`team done ${t.id}\` again. It goes in without a second check, unless you ask for one with --verify.`
+    const head = t.passed ? `Task ${t.id} passed its check. \`${this.into(t)}\` has moved on since, so bring your work up to date: take that in with \`git merge ${this.into(t)}\`, see that both still work, and \`team done ${t.id}\` again. It goes in without a second check, unless you ask for one with --verify.`
       : t.sent_back ? `Task ${t.id} came back to you. This is what has to change:\n${quote(t.note)}` : `A brief for you, from ${t.created_by === "you" ? "your person" : t.created_by}.`;
     this.wake(to, [head, this.show(t.id), start, others.length && `At work now:\n${others.map((o) => `- task ${o.id}, ${o.holder ?? o.assignee ?? o.role}: ${o.title}${o.files.length ? ` (${o.files.join(", ")})` : ""}`).join("\n")}`, ...meet,
       `The goal it is part of:\n${this.store.get("goal") ?? "none"}${this.news(to)}`].filter(Boolean).join("\n\n"), "job");
   }
-  /** The commit a new agent's checkout starts at: what it has to check, or everything the team has finished. */
-  startsAt(agent: string): string { const t = this.owes(agent); return (t?.state === "review" ? t.commit_id : t?.role === "verifier" && t.base) || this.tip(); }
+  /** The commit a new agent's checkout starts at: what it has to check, or what is finished in the branch that its work goes into. */
+  startsAt(agent: string): string { const t = this.owes(agent); return (t?.state === "review" ? t.commit_id : t?.role === "verifier" && t.base) || this.tip(t); }
   /** Everything a verifier needs. It comes from the brief and the author, so it need not dig through the history. */
   private checkText(t: Task): string {
     return [`Check task ${t.id}, ${t.title}. ${t.holder} did the work.`,
@@ -621,26 +701,32 @@ export class Team {
     return meet;
   }
   /** The task whose files the person approved, when one of these is among them. */
-  private settled(files: string[]) { return this.store.tasks().find((o) => o.reviewer === "you" && o.state === "done" && files.some((f) => o.files.some((p) => covers(p, f)))); }
-  /** The commit to hand in. It has to fit into the team's branch as it is, and change only what the task lists. */
+  private settled(files: string[]) { return this.store.tasks().find((o) => this.fixes(o, files)); }
+  private fixes(o: Task, files: string[]) { return o.reviewer === "you" && o.state === "done" && files.some((f) => o.files.some((p) => covers(p, f))); }
+  /** The commit to hand in. It has to fit into its branch as it is, and change only what the task lists. What it took over from another branch, as someone else finished it, is not its own change. */
   private fits(t: Task, dir: string): { commit: string; tip: string } {
-    const commit = this.code.at("HEAD", dir), tip = this.tip(), b = this.branch(), others = this.store.tasks().filter((o) => o.id !== t.id && o.id > Number(this.store.get("branch_from")) && o.commit_id);
+    const commit = this.code.at("HEAD", dir), tip = this.tip(t), b = this.into(t), others = this.store.tasks().filter((o) => o.id !== t.id && o.id > Number(this.store.get("branch_from")) && o.commit_id);
     const list = (f: string[]) => { if (f.length) refuse(`task ${t.id} does not list ${f.join(", ")}, so nobody else knows that you change it. If the task needs it, \`team files ${t.id} ${f.join(",")}\`. If not, take the change out`); };
     const theirs = (l: Task[]) => l.map((o) => `task ${o.id} (${o.title}, by ${o.holder ?? o.assignee})`).join(", ");
     if (!t.files.length) { list(this.code.own(commit, [tip, ...others.map((o) => o.commit_id)])); return { commit: "", tip }; }
     if (this.code.dirty(dir)) refuse("you have uncommitted changes. Commit them first");
-    if (!this.code.has(commit, tip)) refuse(`\`${b}\` has moved on since you started, and your work does not have that yet. New in it: ${theirs(others.filter((o) => o.state === "done" && !this.code.has(commit, o.commit_id))) || "commits made by hand"}. Take it in with \`git merge ${b}\`. Where you both changed the same lines, keep what each of you meant, and ask them on the board if you are not sure what that was. Look at the result, then hand in again`);
+    if (!this.code.has(commit, tip)) refuse(`\`${b}\` has moved on since you started, and your work does not have that yet. New in it: ${theirs(others.filter((o) => o.state === "done" && (this.into(o) === b || this.code.has(tip, o.commit_id)) && !this.code.has(commit, o.commit_id))) || "commits made by hand"}. Take it in with \`git merge ${b}\`. Where you both changed the same lines, keep what each of you meant, and ask them on the board if you are not sure what that was. Look at the result, then hand in again`);
     const early = others.filter((o) => OPEN.includes(o.state) && this.code.has(commit, o.commit_id) && !this.code.has(tip, o.commit_id));
     if (early.length) refuse(`this also contains the work of ${theirs(early)}, which is not finished. Wait until that is in, with \`team block\`, or put your own commits on a new branch from \`${b}\``);
-    const changed = this.code.changed(tip, commit), o = t.reviewer === "you" ? undefined : this.settled(changed);
-    if (o) refuse(LOCKED(changed.filter((f) => o.files.some((p) => covers(p, f))).join(", "), o));
-    list(changed.filter((f) => !t.files.some((p) => covers(p, f))));
+    const changed = this.code.changed(tip, commit), along = others.filter((o) => o.state === "done" && this.into(o) !== b).map((o) => ({ its: this.code.changed(o.base, o.commit_id), differs: this.code.changed(o.commit_id, commit) }));
+    // What the person approved goes into any branch exactly like that, or not at all.
+    const fixed = t.reviewer === "you" ? [] : this.store.tasks().filter((o) => this.fixes(o, changed)).reverse(); // the latest word on a file counts
+    for (const [i, o] of fixed.entries()) {
+      const other = this.code.changed(o.commit_id, commit), bad = changed.filter((f) => other.includes(f) && this.fixes(o, [f]) && !fixed.slice(0, i).some((l) => this.fixes(l, [f])));
+      if (bad.length) refuse(LOCKED(bad.join(", "), o));
+    }
+    list(changed.filter((f) => !t.files.some((p) => covers(p, f)) && !along.some((o) => o.its.includes(f) && !o.differs.includes(f))));
     return { commit, tip };
   }
-  /** Bring finished work into the team's branch. Returns what is in the way, if anything is. */
-  private land(commit: string, tip: string): string {
-    try { this.code.land(this.branch(), commit, tip); this.store.log("core", "landed", { commit }); return ""; }
-    catch (e) { return `\`${this.branch()}\` could not be moved to your commit: ${short(String((e as Error).message), 600)}`; }
+  /** Bring finished work into a branch. Returns what is in the way, if anything is. */
+  private land(branch: string, commit: string, tip: string): string {
+    try { this.code.land(branch, commit, tip); this.store.log("core", "landed", { commit, branch }); return ""; }
+    catch (e) { return `\`${branch}\` could not be moved to your commit: ${short(String((e as Error).message), 600)}`; }
   }
   /** What the `team` command must run before this is handed in, or before the coordinator reports. Refuses at once what would be refused after it. */
   before(by: Actor, id?: number): string {
@@ -662,10 +748,10 @@ export class Team {
     if (commit && this.check) evidence = `${evidence.trim()}\n\n${this.passed(commit, ran)}`;
     if (t.passed) evidence = `${t.evidence}\n\nAfter taking in what others finished meanwhile:\n${evidence}`;
     if (t.role === "verifier" || (!verify && (!t.verify || t.passed))) {
-      const wrong = commit && this.land(commit, tip);
+      const wrong = commit && this.land(this.into(t), commit, tip);
       if (wrong) refuse(`${wrong}\nYour work is safe on its branch. If you cannot clear this up, \`team block ${id}\``);
       this.set(id, by.name, "done", { evidence, commit_id: commit, base: tip }); await this.finish(id);
-      return commit ? `task ${id} is in ${this.branch()}, and ${this.asker(t)} knows` : `task ${id} is done, and ${this.asker(t)} has your answer`;
+      return commit ? `task ${id} is in ${this.into(t)}, and ${this.asker(t)} knows` : `task ${id} is done, and ${this.asker(t)} has your answer`;
     }
     const reviewer = t.reviewer === "you" || this.able(t.reviewer) ? t.reviewer : null;
     this.set(id, by.name, "review", { state: "review", verify: 1, passed: "", evidence, commit_id: commit, base: tip, reviewer });
@@ -679,11 +765,11 @@ export class Team {
   /** It counts as done: tell whoever asked, and let its verifier go. */
   private async finish(id: number) {
     this.set(id, "core", "finished", { state: "done" });
-    const t = this.get(id), checked = t.passed && t.verdict, there = this.branch(), changed = t.commit_id ? this.code.changed(t.base, t.commit_id) : [], said = [quote(t.evidence), checked && `${t.reviewer === "you" ? "Your person" : t.reviewer} checked it:\n${quote(checked)}`].filter(Boolean).join("\n\n");
+    const t = this.get(id), checked = t.passed && t.verdict, there = this.into(t), changed = t.commit_id ? this.code.changed(t.base, t.commit_id) : [], said = [quote(t.evidence), checked && `${t.reviewer === "you" ? "Your person" : t.reviewer} checked it:\n${quote(checked)}`].filter(Boolean).join("\n\n");
     this.wake(this.asker(t), `${t.holder} finished what you asked for in task ${id}, ${t.title}${t.commit_id ? ` (commit ${t.commit_id}, now in ${there})` : ""}:\n${said}${t.commit_id && !checked ? "\n\nNobody else has checked it. If it needs that, brief a verifier." : ""}`);
     const late = this.underway(t).filter((o) => o.state === "working" && shared(o.files, changed).length);
     for (const o of late) { // taking it in is easiest while the difference is small
-      this.wake(o.holder!, `${t.holder} finished task ${id} (${t.title}), and it changed ${shared(o.files, changed).map((f) => `\`${f}\``).join(", ")}, which you change too. It is in \`${there}\` now. Take it in at your next good moment with \`git merge ${there}\`: you cannot hand in without it.`);
+      this.wake(o.holder!, `${t.holder} finished task ${id} (${t.title}), and it changed ${shared(o.files, changed).map((f) => `\`${f}\``).join(", ")}, which you change too. ${this.into(o) === there ? `It is in \`${there}\` now. Take it in at your next good moment with \`git merge ${there}\`: you cannot hand in without it.` : `It is in \`${there}\`, and yours goes into \`${this.into(o)}\`, so the two meet only when someone merges both.`}`);
     }
     await this.announce(t.reviewer && t.reviewer !== "you" ? t.reviewer : t.holder!, `done: ${checked ? "checked and passed" : "finished"} task ${id}, ${t.title}${t.commit_id ? `. It is in ${there}` : ""}\n\n${quote(short(checked || t.evidence, 1200))}`, [this.asker(t), ...late.map((o) => o.holder!)]);
     this.release(t);
@@ -700,9 +786,9 @@ export class Team {
   }
   async pass(by: Actor, id: number, evidence: string) {
     if (!evidence?.trim()) refuse("say what you tried and what happened");
-    const t = this.reviewing(by, id), tip = t.commit_id && this.tip();
+    const t = this.reviewing(by, id), tip = t.commit_id && this.tip(t);
     this.set(id, by.name, "passed", { passed: t.commit_id || "answer", verdict: evidence });
-    if (!t.commit_id || (this.code.has(t.commit_id, tip) && !this.land(t.commit_id, tip))) { await this.finish(id); return `task ${id} is done`; }
+    if (!t.commit_id || (this.code.has(t.commit_id, tip) && !this.land(this.into(t), t.commit_id, tip))) { await this.finish(id); return `task ${id} is done`; }
     this.set(id, "core", "behind", { state: "ready", assignee: t.holder, holder: null });
     this.release(t);
     return `task ${id} passed. Others finished work in the meantime, so it goes back to ${t.holder}, who brings it up to date`;
@@ -783,15 +869,15 @@ export class Team {
     this.recall();
     const before = this.branch(), begun = this.store.tasks().some((t) => t.id > Number(this.store.get("goal_from")));
     const more = this.store.get("goal_state") === "active" && !!before && (begun || this.tip() === this.code.at("HEAD")); // the same work with a new aim goes on where it is
-    const unmerged = !more && before && this.code.exists(before) && !this.code.has(this.code.at("HEAD"), this.code.at(before));
+    const unmerged = more || !before ? [] : this.filled().filter((b) => !this.code.has(this.code.at("HEAD"), b.tip)).map((b) => `\`${b.name}\``);
     const last = String(this.store.tasks().at(-1)?.id ?? 0);
-    if (!more) { this.store.set("branch", this.code.begin()); this.store.set("branch_from", last); }
+    if (!more) { const b = this.code.begin(); this.ourOwn(b); this.store.set("branch", b); this.store.set("start", this.code.at("HEAD")); this.store.set("branch_from", last); }
     this.store.set("goal_from", last);
     this.store.set("goal", text); this.store.set("goal_state", "active"); this.store.set("started", String(Date.now()));
     this.store.log("you", "goal", { text });
     const c = this.store.agents().find((a) => a.role === "coordinator");
-    if (c?.state === "active") this.wake(c.name, `New goal from your person:\n${text}${more ? "" : `\n\nFinished work for it goes into \`${this.branch()}\`, which starts from what your person has now. Go there with: git switch --detach ${this.branch()}`}${this.news(c.name)}`, "you");
-    return `goal set. Finished work goes into \`${this.branch()}\`${more ? "" : ", which starts from what you have now"}.${unmerged ? ` The last result, \`${before}\`, is not merged into it. If this goal builds on that, merge it now and set the goal again.` : ""}`;
+    if (c?.state === "active") this.wake(c.name, `New goal from your person:\n${text}${more ? "" : `\n\nFinished work for it goes into \`${this.branch()}\`, which starts from what your person has now, unless a brief names another branch. Go there with: git switch --detach ${this.branch()}`}${this.news(c.name)}`, "you");
+    return `goal set. Finished work goes into \`${this.branch()}\`${more ? "" : ", which starts from what you have now"}.${unmerged.length ? ` The last result, ${and(unmerged)}, is not merged into it. If this goal builds on that, merge it now and set the goal again.` : ""}`;
   }
   // ---- your stop buttons ----
 
@@ -838,13 +924,14 @@ export class Team {
     if (typeof wanted !== "object" || Array.isArray(wanted)) refuse('"models" names a model for each role, such as { "researcher": "…" }, or { "researcher": { "model": "…", "effort": "…" } }');
     p = { ...p, roles: roles.map(usable), models };
     for (const [role, c] of Object.entries(wanted)) models[role] = (await (c && typeof c === "object" ? this.choice(by, role, c.model, c.effort, roles.map((r) => r.name)) : this.choice(by, role, c, undefined, roles.map((r) => r.name)))) ?? null;
-    const kinds = [...new Set([...this.kinds(), ...roles.map((r) => r.name)])].filter(works);
+    const kinds = [...new Set([...this.kinds(), ...roles.map((r) => r.name)])].filter(works), named: string[] = [];
     for (const b of briefs) {
       if (!b.key || seen.has(b.key)) refuse(`brief keys must be present and unique ("${b.key}")`);
       if (!kinds.includes(b.role)) refuse(`brief ${b.key} must be for one of these roles: ${kinds.join(", ")}. ${works(b.role) ? 'A new one goes into "roles" first' : "Verifiers and checkers come by themselves"}`);
       wellFormed(b, `brief ${b.key}`);
       for (const n of b.needs ?? []) if (!seen.has(n)) refuse(`brief ${b.key} needs "${n}", which must come earlier in the list`);
       if (b.reviewer && b.reviewer !== "you") refuse(`brief ${b.key}: the reviewer can be only "you", your person`);
+      if (b.branch !== undefined) try { named.push(this.usable(b.branch, named)); } catch (e) { refuse(`brief ${b.key}: ${(e as Error).message}`); }
       seen.add(b.key);
     }
     this.store.run("update asks set answer='replaced by a new plan' where kind='plan' and answer is null");
@@ -852,9 +939,14 @@ export class Team {
     const text = [`here is the plan. Reply "approve" in this thread, or say what to change.`, "",
       ...roles.flatMap((r) => [`${this.job(r.name) ? "Changed" : "New"} role: **${r.name}**`, quote(r.text.trim()), ""]),
       ...(Object.keys(models).length ? [`Models: ${(await Promise.all(Object.entries(models).map(async ([r, c]) => `**${r}** on ${says(c ?? undefined, await this.models())}`))).join("; ")}.`, ""] : []),
-      ...briefs.map((b, i) => `${i + 1}. **${b.role}**: ${b.title}${b.needs?.length ? `, after ${b.needs.map((n) => briefs.findIndex((x) => x.key === n) + 1).join(" and ")}` : ""}. Done when: ${b.done}${b.files.length ? ` _(${b.files.join(", ")})_` : ""}${b.reviewer === "you" ? " **You check this one.**" : b.verify ? " **A verifier checks this one.**" : ""}`), "", this.startsWith(briefs, kinds)].join("\n");
+      ...briefs.map((b, i) => `${i + 1}. **${b.role}**: ${b.title}${b.needs?.length ? `, after ${b.needs.map((n) => briefs.findIndex((x) => x.key === n) + 1).join(" and ")}` : ""}. Done when: ${b.done}${b.files.length ? ` _(${b.files.join(", ")})_` : ""}${b.reviewer === "you" ? " **You check this one.**" : b.verify ? " **A verifier checks this one.**" : ""}`), "", this.endsIn(briefs), "", this.startsWith(briefs, kinds)].filter((l, i, all) => l || all[i - 1]).join("\n");
     await this.askPerson(by.name, text, "plan");
     return "the plan is with your person. End your turn; nothing starts until they approve.";
+  }
+  /** The branches that these briefs lead to, because that is how the person gets the work. */
+  private endsIn(briefs: Plan["briefs"]): string {
+    const at = new Map<string, number[]>(); briefs.forEach((b, i) => { if (b.files.length) at.set(b.branch ?? this.branch(), [...(at.get(b.branch ?? this.branch()) ?? []), i + 1]); });
+    return !at.size ? "" : at.size === 1 ? `Everything goes into one branch, \`${[...at.keys()][0]}\`.` : `You get ${at.size} branches: ${and([...at].map(([b, l]) => `\`${b}\` (${and(l.map(String))})`))}.`;
   }
   /** How many agents these briefs start with, so the person knows what a yes sets off. */
   private startsWith(briefs: Plan["briefs"], kinds: Role[]): string {
@@ -879,28 +971,29 @@ export class Team {
     this.wake(c.name, `Your person approved the plan, and the ${p.briefs.length === 1 ? "brief goes" : `${p.briefs.length} briefs go`} out now. End your turn: you are woken with each result, and when someone needs you.`);
     return `approved: ${p.briefs.length} briefs`;
   }
-  /** The coordinator can report when nothing is open and it has the team's branch in front of it. It adds nothing to that but the team's notes. */
-  private whole(by: Actor): { commit: string; tip: string } {
+  /** The coordinator can report when nothing is open and it has the finished work in front of it: one of the branches, or all of them put together.
+   *  It adds nothing to a branch but the team's notes. */
+  private whole(by: Actor): { commit: string; tip: string; on?: string; together?: boolean } {
     if (by.role !== "coordinator") refuse("only the coordinator reports the result");
-    const open = this.store.tasks().filter((t) => OPEN.includes(t.state)), dir = this.store.agent(by.name)?.workdir, b = this.branch();
+    const open = this.store.tasks().filter((t) => OPEN.includes(t.state)), dir = this.store.agent(by.name)?.workdir;
     if (open.length) refuse(`${open.length} briefs are still open: ${open.map((t) => t.id).join(", ")}`);
     if (!dir) return { commit: "", tip: "" };
-    const commit = this.code.at("HEAD", dir), tip = this.tip();
-    if (!this.code.has(commit, tip) || this.code.changed(tip, commit).some((f) => f !== MEMORY)) refuse(`you are not looking at the result. Go there with \`git switch --detach ${b}\`, use it, and then report. If something in it has to change, brief an engineer`);
-    return { commit, tip };
+    const commit = this.code.at("HEAD", dir), l = this.filled(), in_ = l.filter((b) => this.code.has(commit, b.tip)), on = in_.find((b) => this.code.changed(b.tip, commit).every((f) => f === MEMORY));
+    if (!on && (l.length === 1 || in_.length < l.length)) refuse(`you are not looking at the result. Go there with \`git switch --detach ${l[0].name}\`${l.length > 1 ? `, or to ${l.length > 2 ? "one of the others" : "the other one"} (${and(l.slice(1).map((b) => `\`${b.name}\``))}), or merge all of them in your own checkout` : ""}, use it, and then report. If something in it has to change, brief an engineer`);
+    return { commit, tip: on?.tip ?? commit, on: on?.name, together: in_.length === l.length };
   }
   async report(by: Actor, text: string, ran?: CheckRun) {
-    const { commit, tip } = this.whole(by);
+    const { commit, tip, on, together } = this.whole(by);
     if (!text.trim()) refuse("say what was done, how it was tested, and what your person should know");
     if (commit && this.check) text = `${text.trim()}\n\n${this.passed(commit, ran)}`;
-    const wrong = commit !== tip && this.land(commit, tip);
+    const wrong = commit !== tip && this.land(on!, commit, tip);
     if (wrong) refuse(wrong);
     const headline = text.trim().split("\n")[0], from = Number(this.store.get("goal_from"));
     const added = this.store.all("select actor, data from log where kind='files.added' order by id").map((l) => ({ by: l.actor, ...JSON.parse(l.data) })).filter((l) => l.id > from).map((l) => `- ${l.files.join(", ")} (task ${l.id}, ${this.get(l.id).title}, by ${l.by})`);
     const noted = this.changes().map((c) => (c.why ? `- ${c.text} (${named(c.by)}: ${c.why})` : `+ ${c.text} (${named(c.by)})`));
     const all = await this.models(), models = this.picked().map((r) => `${r.role} on ${says(r.on, all)}`);
-    text = [text.trim(), `Everything is in the branch \`${this.branch()}\`. Merging it is up to you.`, this.checks(), models.length && `Models that the coordinator chose: ${models.join("; ")}`, added.length && `Files added to a brief after it was written:\n${added.join("\n")}`, noted.length && `What the team wrote down:\n${noted.join("\n")}`].filter(Boolean).join("\n\n");
-    this.store.set("memory_changes", null);
+    text = [text.trim(), this.result(!!together), this.checks(), models.length && `Models that the coordinator chose: ${models.join("; ")}`, added.length && `Files added to a brief after it was written:\n${added.join("\n")}`, noted.length && `What the team wrote down${on || !commit ? "" : " (not in a branch yet, it goes into the next goal's)"}:\n${noted.join("\n")}`].filter(Boolean).join("\n\n");
+    this.store.set("memory_due", on || !commit ? null : this.memoryToSave() && "1"); this.store.set("memory_changes", null);
     this.store.set("goal_state", "finished"); this.store.log(by.name, "report", { text }); this.calls(by.name);
     this.alert(`The goal is finished. ${short(headline, 180)}`);
     try { await this.messages.post(by.name, `summary: @you ${text}`); }
@@ -911,6 +1004,16 @@ export class Team {
     return "reported. The goal is finished.";
   }
 
+  /** Where the person finds the work, and what to expect when they merge it. */
+  private result(together: boolean): string {
+    const l = this.filled(), gone = this.spread().filter((b) => b.has.length && !b.tip).map((b) => `\`${b.name}\` is not here any more. It had: ${this.holds(b)}`).join("\n");
+    if (l.length === 1) return [`${gone ? "The rest" : "Everything"} is in the branch \`${l[0].name}\`${this.online(l[0].name) ? `, with a pull request: ${this.online(l[0].name)}` : ""}. Merging it is up to you.`, gone].filter(Boolean).join("\n\n");
+    const pairs = l.flatMap((a, i) => l.slice(i + 1).filter((b) => !this.code.has(b.tip, a.tip) && !this.code.has(a.tip, b.tip)).map((b) => ({ a, b, files: this.code.clash(a.tip, b.tip) }))), bad = pairs.filter((p) => p.files?.length);
+    return [`The work is in ${l.length} branches, and merging them is up to you:\n${l.map((b) => `- \`${b.name}\`: ${this.holds(b)}${this.online(b.name) ? `. Pull request: ${this.online(b.name)}` : ""}`).join("\n")}`,
+      gone, l.some((b) => b.also.length) && "Merge them in this order, because some of them build on others.",
+      bad.length ? bad.map((p) => `\`${p.a.name}\` and \`${p.b.name}\` change the same lines in ${p.files!.join(", ")}. Whoever merges the second of them has to settle that.`).join("\n") : pairs.every((p) => p.files) && "Git finds no conflicts between them.",
+      this.check && `The project's check passed on each of them by itself, ${together ? "and on all of them put together" : "but was not run on all of them together"}.`].filter(Boolean).join("\n\n");
+  }
   /** Who looked at each change besides its author. The person reads this to decide what to look at themselves. */
   private checks(): string {
     const from = Number(this.store.get("goal_from")), l = this.store.tasks().filter((t) => t.id > from && t.state === "done" && (t.commit_id || t.role === "verifier"))
@@ -956,9 +1059,9 @@ export class Team {
     this.memory(agent);
     return l.length ? `\n\nWritten down since you last looked:\n${l.map((n) => `- ${line(n)}`).join("\n")}` : "";
   }
-  /** The file for the repo, or "" when nothing changed since the last report. */
+  /** The file for the repo, or "" when nothing changed since it was last put into a branch. */
   memoryToSave(): string {
-    return this.changes().length ? `# What the team knows\n\nFacts and decisions that agents wrote down for the next ones. You can edit this by hand, one note on each line.\n\n${this.kept().map((n) => `- ${line(n)}\n`).join("")}` : "";
+    return this.changes().length || this.store.get("memory_due") ? `# What the team knows\n\nFacts and decisions that agents wrote down for the next ones. You can edit this by hand, one note on each line.\n\n${this.kept().map((n) => `- ${line(n)}\n`).join("")}` : "";
   }
   /** Take over the file from the person's branch, but only when it changed there: what they did not merge yet is not lost. */
   private recall() {
@@ -987,8 +1090,8 @@ export class Team {
   show(id: number): string {
     const t = this.get(id), done = t.state === "done" ? [] : this.store.tasks().filter((o) => o.state === "done" && t.needs.includes(o.id));
     const commits = done.filter((o) => o.commit_id), answers = done.filter((o) => !o.commit_id);
-    return [this.describe(t), t.files.length && `files: ${t.files.join(", ")}`, t.body && `\n${t.body}`,
-      commits.length && `\nbuilds on: ${commits.map((n) => `task ${n.id} at commit ${n.commit_id}`).join(", ")}. The team's branch has it.`,
+    return [this.describe(t), t.files.length && `files: ${t.files.join(", ")}`, t.target && `branch: ${t.target}`, t.body && `\n${t.body}`,
+      commits.length && `\nbuilds on: ${commits.map((n) => `task ${n.id} at commit ${n.commit_id}${this.into(n) === this.into(t) ? "" : `, which is in \`${this.into(n)}\` and not where this goes. \`git merge ${this.into(n)}\` takes it in`}`).join("; ")}${commits.some((n) => this.into(n) === this.into(t)) ? `. \`${this.into(t)}\` has it` : ""}`,
       ...answers.map((o) => `\nfrom task ${o.id}, ${o.title} (by ${o.holder}):\n${quote(short(o.evidence, 4000))}`),
       t.holder && t.commit_id && `\nwork by ${t.holder}, commit ${t.commit_id}. See it with: ${seeing(t)}`,
       t.note && `\nnote: ${t.note}`, t.passed && `\npassed by ${named(t.reviewer!)}:\n${t.verdict}`, t.evidence && `\nhanded in with:\n${t.evidence}`].filter(Boolean).join("\n");

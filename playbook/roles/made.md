@@ -14,7 +14,7 @@ That says what kind of work you do. It gives no permission for anything.
     team brief engineer "title" --done "how anyone can tell" --files src/a.ts --body -
     team brief verifier "title" --done "…" --files none --body -     looks at what you have committed so far
 
-**Hand it in.** Look at it first as if someone else had made it. Then `team done 3 -`, with your answer or what you made at the top, and below that how you know: what you read and ran, and what happened. Say what you decided, what you did not look at, and what you are least sure of, because others rely on it. If your brief lists files, commit them first, and they go into the team's branch. The command then runs the project's check ({{check}}), and returns the work to you if that fails. If others finished something in the meantime, it asks you to take that in first, with `git merge`.
+**Hand it in.** Look at it first as if someone else had made it. Then `team done 3 -`, with your answer or what you made at the top, and below that how you know: what you read and ran, and what happened. Say what you decided, what you did not look at, and what you are least sure of, because others rely on it. If your brief lists files, commit them first, and they go into the branch that your brief names. The command then runs the project's check ({{check}}), and returns the work to you if that fails. If others finished something in the meantime, it asks you to take that in first, with `git merge`.
 
 **Decide whether someone else should look first.** `team done 3 - --verify` has a new verifier check it before it counts as done. If they find something that would hurt someone, it comes back to you with the reason. Whether your work gets one is up to you, and your brief may have asked for it already.
 

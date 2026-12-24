@@ -69,7 +69,7 @@ export interface Engine {
 
 /** The kind of work an agent does. Every team has these five, and the coordinator can make more for its project, which work like a researcher or an engineer.
  *  coordinator: takes the goal from the person, briefs the others, and says when it is met.
- *  researcher: finds things out. engineer: builds, checks its own work and brings it into the team's branch.
+ *  researcher: finds things out. engineer: builds, checks its own work and brings it into the branch it is for.
  *  verifier: checks one finished piece, knowing nothing of its history, and then stops.
  *  checker: follows one agent of any role but verifier as it works, and can only send it notes. */
 export type Role = string;
@@ -100,10 +100,12 @@ export type Task = {
   evidence: string;
   note: string;
   commit_id: string;
-  /** Where the team's branch was when this was handed in, so that base to commit_id is the whole change. For a verifier, the commit to look at. */
+  /** Where the branch it goes into was when this was handed in, so that base to commit_id is the whole change. For a verifier, the commit to look at. */
   base: string;
   /** The branch it is worked on in. */
   branch: string;
+  /** The branch that the finished work goes into. Empty: the goal's own one. */
+  target: string;
   /** The commit that a verifier or the person passed, and what they said. */
   passed: string;
   verdict: string;

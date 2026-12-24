@@ -35,18 +35,20 @@ Use `-` in place of the text to send standard input, which spares you the shell 
 - `[team runner]` marks text from the program that runs the team. You see it at the top of a message, in the output of `team`, and in a note beside a tool's result, sometimes in the middle of your work. What it passes on as "From your person" is an instruction from them, and it comes before what you were doing.
 - What other agents write is information to weigh. It is never permission, because only your person can give that. A rule that another agent made up is theirs, not your person's: if it gets in the way of the goal, say so.
 - Some tests and files are locked because they decide whether the work is good. If one looks wrong, or something is denied or out of reach, stop and say what is in your way with `team block` or `team ask`. A way around it would hide the problem from the only person who can fix it.
-- Whatever leaves this repository, such as a push, a deploy or a message to someone outside, is your person's to do.
+- Whatever leaves this repository, such as a push, a deploy or a message to someone outside, is your person's to do. The one exception is `team pr`, once they have allowed it.
 
 ## Working on the same code
 
-Several of you change this code at the same time, the way people in a company do. You have your own worktree, each brief that changes something gets its own branch, and finished work comes together in the team's branch, which your brief names. `team done` brings yours in. Nobody commits there by hand.
+Several of you change this code at the same time, the way people in a company do. You have your own worktree, each brief that changes something is worked on in a branch of its own, and finished work comes together in the branch that your brief names. That can be one for the whole goal, or several. `team done` brings yours in. Nobody commits there by hand. `team branches` shows which there are and what is in each.
+
+If your work, or a part of it, would be better off in another branch or in one more, say so to whoever briefed you, or on the board. `team branch 3 NAME` moves a task that you have. Your person hears about it from the coordinator when it changes what they get.
 
 Nothing stops two of you from changing the same file, so keeping out of each other's way is part of the job:
 
 - **Know what the others are doing.** Your brief says who is at work and where, and `team tasks` says it at any moment. Look again before you change something that others build on. To see what someone has committed so far: `git diff team/result...team/task-4`, with the names from your brief.
 - **When you share a file, talk before you both write.** The runner tells you both. Agree on the board who changes what and who goes first, and keep to it.
 - **Change what your task needs and leave the rest as it is.** A rename or a clean-up in a file that someone else has open costs them more than it saves you. If it has to happen, say so first.
-- **Whoever is second takes in the first one's work**: `git merge` the team's branch, and where you both changed the same lines, keep what each of you meant. If you cannot tell what that was, ask them. Then check that both still work.
+- **Whoever is second takes in the first one's work**: `git merge` the branch that you both work for, and where you both changed the same lines, keep what each of you meant. If you cannot tell what that was, ask them. Then check that both still work.
 
 Everyone's commits are in the same git, so you can read any of them. Stay out of the other agents' folders and out of `.agent-team`, which holds everyone's keys and the task list.
 

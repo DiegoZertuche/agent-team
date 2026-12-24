@@ -12,7 +12,7 @@ const text = (a: Args) => String(a.text ?? "");
 /** These give work to someone else, so the person's latest word has to be heard first. */
 const HANDS_IN = ["done", "pass", "fail", "brief", "edit", "plan", "report"];
 /** A checker reads along and advises. It does no work and stops nobody. */
-const CHECKER = ["whoami", "status", "tasks", "show", "log", "read", "search", "memory", "roles", "models", "note"];
+const CHECKER = ["whoami", "status", "tasks", "show", "log", "read", "search", "memory", "roles", "models", "branches", "note"];
 
 /** The whole vocabulary of the `team` command. If it is not here, nobody can do it. */
 export async function command(team: Team, by: Actor, cmd: string, a: Args = {}): Promise<string> {
@@ -25,7 +25,7 @@ export async function command(team: Team, by: Actor, cmd: string, a: Args = {}):
   switch (cmd) {
     case "whoami": return `${by.name} (${by.role})`;
     case "status": return a.json ? JSON.stringify(team.state(), null, 2) : status(team);
-    case "tasks": return team.store.tasks().map((t) => `${team.describe(t)}${t.files.length && !["done", "canceled"].includes(t.state) ? `  (${t.files.join(", ")})` : ""}`).join("\n") || "no tasks yet";
+    case "tasks": return team.store.tasks().map((t) => `${team.describe(t)}${t.files.length && !["done", "canceled"].includes(t.state) ? `  (${t.files.join(", ")})${t.target && ` into ${t.target}`}` : ""}`).join("\n") || "no tasks yet";
     case "show": return team.show(id(a));
     case "log": return team.store.all("select * from (select * from log order by id desc limit ?) order by id", Number(a.limit) || 40)
       .map((l) => `${new Date(l.at).toISOString().slice(11, 19)} ${l.actor} ${l.kind} ${l.data.slice(0, 240)}`).join("\n") || "nothing has happened yet";
@@ -37,6 +37,9 @@ export async function command(team: Team, by: Actor, cmd: string, a: Args = {}):
     case "edit": return team.edit(by, id(a), a);
     case "note": return team.note(by, text(a));
     case "check": return team.before(by, a.id === undefined ? undefined : id(a));
+    case "branch": return team.move(by, id(a), String(a.name ?? ""));
+    case "pr": return team.pr(by, String(a.name ?? ""), String(a.title ?? ""), a.url);
+    case "branches": return team.branches();
     case "files": return team.files(by, id(a), a.files ?? []);
     case "done": return team.done(by, id(a), text(a), a.ran, !!a.verify);
     case "memory":

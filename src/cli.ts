@@ -10,6 +10,7 @@ import { phoneOff, phoneOn, tailnet } from "./office/phone.ts";
 import { qr } from "./office/qr.ts";
 import { record } from "./office/record.ts";
 import { setLimit, showLimits } from "./limits.ts";
+import { allowPrs, mayOpenPrs, openPr } from "./pr.ts";
 import { config, git, home, project } from "./project.ts";
 import { placeCommand, ready, setup } from "./setup.ts";
 
@@ -29,6 +30,7 @@ You
   pause / resume                          stop or restart waking agents
   open AGENT                              link to an agent's session
   limits [NAME NUMBER]                    see how big the team can get and when it stops to ask you, or change one of these
+  prs [on|off]                            let the team put its own branches online and open pull requests
   connect                                 let the team keep its agents out of your list of sessions
   adopt AGENT SESSION · retry AGENT       hand over a session, or start a new one
   log [N] · where                         what happened, and where it is kept
@@ -36,6 +38,7 @@ You
 Everyone
   tasks · show N · read [--thread ID]
   search WORDS                            find posts on the board that have all of these words
+  branches                                the branches that finished work goes into, and what is in each
   memory                                  what the team wrote down for later
   roles · role NAME                       the roles that were made for this project, or all of what one does
   models                                  what each role runs on, and which models there are
@@ -43,11 +46,14 @@ Everyone
   post TEXT [--thread ID]                 post on the board; mention with @name
 
 Everyone who does the work, and the coordinator
-  brief ROLE TITLE --done TEXT --files A,B [--body TEXT] [--needs N,N] [--verify]
+  brief ROLE TITLE --done TEXT --files A,B [--body TEXT] [--needs N,N] [--branch NAME] [--verify]
                                           ask a researcher, an engineer, a verifier, a role made for this project, or one agent by name, for work
   edit N [--add TEXT] [--title …] [--body …] [--done …] [--files …] [--needs …] [--verify]
                                           change a brief that is not finished; whoever works on it hears what is new
-  done N TEXT [--verify]                  bring your work into the team's branch, or have a new verifier check it first
+  done N TEXT [--verify]                  bring your work into its branch, or have a new verifier check it first
+  branch N NAME                           have the work of a task go into another branch, or a new one
+  pr BRANCH TITLE [--body TEXT] [--base BRANCH]
+                                          open a pull request for a branch, or bring it up to date, once you allowed that
   wait MINUTES TEXT                       say what you wait for, and be woken when the time is over
   block N TEXT · unblock N TEXT · cancel N [TEXT]
   files N A,B                             let your task change more files
@@ -65,7 +71,7 @@ TEXT can be "-" to read it from standard input.`;
 
 const argv = process.argv.slice(2), cmd = argv.some((a) => a === "--help" || a === "-h") ? "help" : argv.shift() ?? "help";
 const flags: Record<string, string | true> = {}, words: string[] = [];
-const VALUE = ["check", "effort", "protect", "remote", "thread", "title", "body", "add", "needs", "reviewer", "files", "done"], SWITCH = ["json", "verify", "phone"];
+const VALUE = ["base", "branch", "check", "effort", "protect", "remote", "thread", "title", "body", "add", "needs", "reviewer", "files", "done"], SWITCH = ["json", "verify", "phone"];
 for (let i = 0; i < argv.length; i++) {
   const m = argv[i].match(/^--([a-z]+)$/);
   if (m && VALUE.includes(m[1])) flags[m[1]] = argv[++i] ?? fail(`--${m[1]} needs a value`);
@@ -76,7 +82,7 @@ function fail(m: string): never { console.error(`team: ${m}`); process.exit(1); 
 const text = (from: number) => { const w = words.slice(from).join(" "); return w && w !== "-" ? w : w === "-" ? readFileSync(0, "utf8") : ""; };
 
 /** Reads that are harmless anywhere. Everything else done with the person's key needs the person. */
-const READS = ["status", "tasks", "show", "log", "read", "search", "memory", "roles", "models", "whoami"];
+const READS = ["status", "tasks", "show", "log", "read", "search", "memory", "roles", "models", "branches", "whoami"];
 
 /** An agent's session has the person's files at hand, so it could take the person's place by accident. */
 function personOnly() {
@@ -127,6 +133,18 @@ function limits() {
   personOnly();
   if (n === undefined) throw new Error(`which number? For example \`team limits ${name} 40\``);
   return setLimit(repo, name, n);
+}
+function prs() {
+  const { repo } = project(process.cwd()), now = mayOpenPrs(repo);
+  if (!words[0]) return now ? "The team can put its own branches online and open pull requests. `team prs off` takes that back." : "The team opens no pull requests here. `team prs on` lets it.";
+  personOnly();
+  if (!["on", "off"].includes(words[0])) throw new Error("`team prs on` or `team prs off`?");
+  return allowPrs(repo, words[0] === "on");
+}
+/** The team says whether this may go online, before anything does, and keeps where it is. */
+async function pr() {
+  const ask = { name: words[0] ?? "", title: words.slice(1).join(" ") }, body = long(flags.body) ?? "", branch = await rpc("pr", ask);
+  return rpc("pr", { ...ask, url: openPr(git(process.cwd(), "rev-parse", "--show-toplevel").trim(), { branch, title: ask.title, body: String(body), base: flags.base as string }) });
 }
 const lines = (...l: (string | undefined)[]) => l.filter(Boolean).join("\n");
 
@@ -185,11 +203,12 @@ const long = (v: string | true | undefined) => (v === "-" ? readFileSync(0, "utf
 /** The parts of a brief that were given. */
 const parts = () => ({ body: long(flags.body), done: flags.done, files: list(flags.files), needs: list(flags.needs)?.map(Number), verify: flags.verify });
 const run: Record<string, () => Promise<string> | string> = {
-  help: () => HELP, setup: setupOnly, init: setupOnly, up, office, hook, limits,
+  help: () => HELP, setup: setupOnly, init: setupOnly, up, office, hook, limits, prs, pr,
+  branch: () => rpc(words.length ? cmd : "branches", { id: num(words[0]), name: words[1] }),
   role: () => (words.length > 1 ? rpc(cmd, { name: words[0], text: text(1) }) : rpc("roles", { name: words[0] })),
   model: () => rpc(cmd, { name: words[0], model: words[1], effort: flags.effort }),
   where: () => process.env.TEAM_DIR || project(process.cwd()).dir,
-  brief: () => rpc(cmd, { to: words[0] ?? "", title: words.slice(1).join(" "), ...parts(), reviewer: flags.reviewer }),
+  brief: () => rpc(cmd, { to: words[0] ?? "", title: words.slice(1).join(" "), ...parts(), reviewer: flags.reviewer, branch: flags.branch }),
   edit: () => rpc(cmd, { id: num(words[0]), title: flags.title, add: long(flags.add), ...parts() }),
   files: () => rpc(cmd, { id: num(words[0]), files: words.slice(1).join(",").split(",").filter(Boolean) }),
   done: () => handIn({ id: num(words[0]), text: text(1), verify: !!flags.verify }), report,
@@ -203,7 +222,7 @@ for (const c of ["open", "retry"]) run[c] = () => rpc(c, { agent: words[0] });
 for (const c of ["show"]) run[c] = () => rpc(c, { id: num(words[0]) });
 for (const c of ["pass", "fail", "block", "unblock", "cancel", "forget"]) run[c] = () => rpc(c, { id: num(words[0]), text: text(1) });
 for (const c of ["goal", "ask", "plan", "note", "remember", "search"]) run[c] = () => rpc(c, { text: text(0) });
-for (const c of ["tasks", "memory", "roles", "models", "whoami", "approve", "pause", "resume", "board", "connect", "down"]) run[c] = () => rpc(c);
+for (const c of ["tasks", "branches", "memory", "roles", "models", "whoami", "approve", "pause", "resume", "board", "connect", "down"]) run[c] = () => rpc(c);
 
 try { const out = await (run[cmd] ?? (() => fail(`there is no command "${cmd}". Try \`team help\``)))(); if (out) console.log(out); }
 catch (e) { fail((e as Error).message); }

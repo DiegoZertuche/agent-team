@@ -8,5 +8,5 @@ The guardrails keep honest agents from making mistakes. They are not a wall, and
 
 - someone who is not you can set a goal, approve a plan, or answer in your name
 - the office answers a device or a web page that you did not let in
-- the team pushes, sends or deletes something outside its repo without anyone telling it to
+- the team pushes, sends or deletes something outside its repo that you did not allow, or puts a branch online that it did not make
 - an agent gets work while its guardrails are not running
