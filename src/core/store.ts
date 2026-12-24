@@ -27,6 +27,7 @@ create table if not exists posts(id text primary key, thread text not null, auth
 create table if not exists guards(workdir text primary key, at integer not null);
 create table if not exists memory(id integer primary key autoincrement, text text not null, by text not null, day text not null);
 create table if not exists roles(name text primary key, text text not null, by text not null);
+create table if not exists models(role text primary key, model text not null, effort text not null default '');
 create table if not exists log(id integer primary key autoincrement, at integer not null, actor text not null, kind text not null, data text not null);
 create table if not exists kv(key text primary key, value text not null);
 `;

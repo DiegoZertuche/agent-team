@@ -32,9 +32,13 @@ export function project(cwd: string) {
   const name = basename(repo).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project";
   return { repo, name, dir: join(home(), "projects", `${name}-${createHash("sha256").update(repo).digest("hex").slice(0, 8)}`) };
 }
-export function config(repo: string): Config {
+/** What is in the team's settings file, as it is. */
+export function settings(repo: string): Record<string, any> {
   const file = join(repo, ".team/config.json");
   if (!existsSync(file)) throw new Error("this repo has no team yet. Run `team up`");
-  const c = JSON.parse(readFileSync(file, "utf8"));
+  return JSON.parse(readFileSync(file, "utf8"));
+}
+export function config(repo: string): Config {
+  const c: any = settings(repo);
   return { check: "", start: "auto", alerts: true, tick_ms: 3000, ...c, limits: limitsOf(c.limits) };
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import t3 from "../src/connectors/engine/t3.ts";
@@ -69,9 +69,19 @@ test("the repo becomes a project in T3 when it is not one yet, and a problem wit
   x.fails("[11:02:32.417] ERROR (#2): ProjectAlreadyExistsError: An active project already exists for '/my repo'."); assert.equal(await x.engine.prepare!("/my repo"), undefined);
   x.fails("the server is gone"); assert.match((await x.engine.prepare!("/my repo"))!, /could not[\s\S]*t3 project add[\s\S]*the server is gone/);
 });
-test("each role can run on a model of its own", async () => {
-  const a = { agent: "a", repo: "/repo", branch: "b", base: "main", message: "hi" }, x = fakeT3({ model: "big", models: { checker: "small" } });
-  await x.engine.start({ ...a, role: "engineer" }); assert.match(x.calls(), /--model\nbig\n/); await x.engine.start({ ...a, role: "checker" }); assert.match(x.calls(), /--model\nsmall\n/);
+test("a thread starts on the model and the effort that were chosen for it", async () => {
+  const a = { agent: "a", role: "engineer", repo: "/repo", branch: "b", base: "main", message: "hi" }, x = fakeT3();
+  await x.engine.start({ ...a, on: { model: "big" } }); assert.match(x.calls(), /--provider\nclaudeAgent\n--model\nbig\n--worktree/); await x.engine.start({ ...a, on: { model: "small", effort: "low" } }); assert.match(x.calls(), /--provider\nclaudeAgent\n--model\nsmall\n--option\neffort=low\n/);
+});
+/** The list that T3 Code 0.1.16 keeps, cut down to three models. */
+const MANIFEST = { fetchedAtMs: 1, manifest: { version: 1, providers: { codex: { models: [{ slug: "gpt-x", name: "X", status: "current" }], profiles: {} }, claudeAgent: { defaults: { chat: "claude-opus-5-6" },
+  models: [{ slug: "claude-opus-5-6", name: "Claude Opus 5.6", aliases: ["opus", "opus-5.6"], status: "current", profile: "opus-5-6" }, { slug: "claude-opus-4-5", name: "Claude Opus 4.5", status: "legacy", profile: "opus-4-5" }, { slug: "claude-tiny", name: "Tiny", status: "current", profile: "tiny" }],
+  profiles: { "opus-5-6": { capabilities: { optionDescriptors: [{ id: "effort", type: "select", options: [{ id: "low" }, { id: "medium", isDefault: true }, { id: "max" }, { id: "ultracode" }, { id: "ultrathink" }], promptInjectedValues: ["ultrathink"] }] } }, tiny: { capabilities: { optionDescriptors: [{ id: "thinking", type: "boolean" }] } } } } } } };
+test("the models come from the list that T3 keeps, without the settings that are not an effort", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "team-t3home-")), was = process.env.T3CODE_HOME, x = fakeT3(); process.env.T3CODE_HOME = home; t.after(() => { if (was === undefined) delete process.env.T3CODE_HOME; else process.env.T3CODE_HOME = was; });
+  assert.deepEqual(await x.engine.models!(), []); mkdirSync(join(home, "userdata")); const put = (o: unknown) => writeFileSync(join(home, "userdata/model-manifest.json"), typeof o === "string" ? o : JSON.stringify(o)); put(MANIFEST);
+  assert.deepEqual(await x.engine.models!(), [{ name: "claude-opus-5-6", label: "Claude Opus 5.6", aka: ["opus", "opus-5.6"], efforts: ["low", "medium", "max"], usual: "medium", old: false }, { name: "claude-opus-4-5", label: "Claude Opus 4.5", aka: [], efforts: [], usual: undefined, old: true }, { name: "claude-tiny", label: "Tiny", aka: [], efforts: [], usual: undefined, old: false }]);
+  for (const odd of ["{", "null", { manifest: { providers: {} } }, { manifest: { providers: { claudeAgent: { models: "soon" } } } }]) { put(odd); assert.deepEqual(await x.engine.models!(), []); } // another version of T3 may keep it differently
 });
 
 test("only what the person typed in T3 counts as theirs", () => {

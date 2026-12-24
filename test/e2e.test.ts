@@ -12,14 +12,16 @@ const TEAM = join(import.meta.dirname, "../bin/team");
 /** The real command line, daemon, board, git and hooks. Only the agents are scripted. */
 test("a goal goes from the person to a merged, checked result", { skip: missing, timeout: 90_000 }, async () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "team-e2e-"))), repo = join(home, "demo"); mkdirSync(repo);
-  const env: NodeJS.ProcessEnv = { ...process.env, AGENT_TEAM_HOME: join(home, "state"), HOME: home, TEAM_NODE: process.execPath, TEAM_AS_PERSON: "1" };
+  const env: NodeJS.ProcessEnv = { ...process.env, AGENT_TEAM_HOME: join(home, "state"), HOME: home, TEAM_NODE: process.execPath, TEAM_AS_PERSON: "1", PATH: `${join(home, "bin")}:${process.env.PATH}` };
+  // A stand-in for the `t3` command. Without it, every run would add a project to the T3 of whoever runs the tests.
+  mkdirSync(join(home, "bin")); writeFileSync(join(home, "bin/t3"), `#!/bin/sh\necho "$@" >> "${home}/t3-calls"\n`, { mode: 0o755 });
   const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.local", ...a], { cwd: repo, encoding: "utf8" });
   const team = (...a: string[]) => new Promise<string>((ok, bad) => { const c = execFile(TEAM, a, { cwd: repo, env, encoding: "utf8" }, (e, o, r) => (e ? bad(new Error(r || o || e.message)) : ok(o.trim()))); c.stdin!.end(); });
   const until = async (what: string, f: () => Promise<boolean>) => { for (const end = Date.now() + 20_000; Date.now() < end;) { if (await f()) return; await new Promise((r) => setTimeout(r, 150)); } throw new Error(`gave up waiting: ${what}\n${await team("status")}\n${await team("log")}\n${readFileSync(join(await team("where"), "daemon.log"), "utf8").slice(-1500)}`); };
   try {
     writeFileSync(join(home, ".gitconfig"), "[user]\nname=t\nemail=t@t.local\n");
     git("init", "-qb", "main"); writeFileSync(join(repo, "README.md"), "demo\n"); git("add", "."); git("commit", "-qm", "start");
-    await team("init", "--protect", "tests/**", "--check", "! grep -n BROKEN *.txt");
+    await team("init", "--protect", "tests/**", "--check", "! grep -n BROKEN *.txt"); assert.equal(readFileSync(join(home, "t3-calls"), "utf8"), `project add ${repo}\n`);
     const cfg = JSON.parse(readFileSync(join(repo, ".team/config.json"), "utf8"));
     cfg.engine = { use: join(import.meta.dirname, "scripted-engine.ts") }; cfg.tick_ms = 100; cfg.alerts = false;
     writeFileSync(join(repo, ".team/config.json"), JSON.stringify(cfg)); git("add", "-A"); git("commit", "-qm", "team");
@@ -55,10 +57,15 @@ test("a goal goes from the person to a merged, checked result", { skip: missing,
     assert.match(await team("log", "300"), /refused \{"cmd":"done"/);
     // The coordinator made a role along the way, and its agent had a checker like the others.
     assert.match(await team("roles"), /^- \*\*scout\*\*: You look for/); assert.ok(end.agents.some((a: any) => a.name === "scout-1-checker" && a.watches === "scout-1"));
+    // It also chose a model for that role. The person changes another role's while the team runs, and that lands in the settings.
+    const ran = (name: string) => JSON.parse(readFileSync(join(home, "ran-on.json"), "utf8"))[name]; assert.deepEqual([ran("scout-1"), ran("engineer-1")], [{ model: "small-2", effort: "low" }, null]);
+    assert.match(await team("model", "verifier", "big", "--effort", "high"), /verifier runs on Big, high effort/); assert.deepEqual(JSON.parse(readFileSync(join(repo, ".team/config.json"), "utf8")).engine.models, { verifier: { model: "big-2", effort: "high" } }); assert.match(await team("models"), /^verifier +Big, high effort +\(your person set this/m);
+    await assert.rejects(team("model", "verifier", "huge"), /"huge"/);
     // The person changes a limit while the team runs. A number that cannot work changes nothing, and they see why.
     await team("limits", "max_working", "7"); await until("the new limit", async () => /you limits \{"max_working":7,/.test(await team("log", "300"))); assert.match(await team("limits"), /^max_working +7 /m);
     const file = join(repo, ".team/config.json"), good = readFileSync(file, "utf8"); writeFileSync(file, good.replace('"max_working": 7', '"max_working": 0')); await until("the reason", async () => /limits: not changed\. .*max_working must be at least 1/.test(await team("status")));
     writeFileSync(file, good); await until("no problem any more", async () => !/not changed/.test(await team("status")));
+    writeFileSync(file, good.replace('"big-2"', '"huge"')); await until("the reason", async () => /models: not changed\. .*"huge"/.test(await team("status"))); assert.match(await team("models"), /^verifier +Big, high/m); writeFileSync(file, good); await until("no problem any more", async () => !/not changed/.test(await team("status")));
     assert.equal((await team("log", "900")).match(/you limits /g)!.length, 1); // it took the number over once, and has it since
     // The person's words reach a busy agent through the repo's own hook, in the form Claude Code expects.
     const where = await team("where"), hook = (who: string, more: object) => { const cwd = join(where, `wt-${who}`); return execFileSync(join(home, ".agent-team/bin/team"), ["hook"], { cwd, env, encoding: "utf8", input: JSON.stringify({ cwd, ...more }) }); };

@@ -78,8 +78,9 @@ test("a turn that ends while its thread is snoozed gives no notification, and th
   const other = s.make(); writeFileSync(s.file, "{}"); await other.hush!("th1"); assert.equal(s.calls.length, 1); s.stop(); // without the person's approval nothing happens
 });
 test("with approval, an agent starts with permission checks on and exactly at our commit", async () => {
-  const s = await fakeServer(), e = await s.connected({ model: "big", models: { checker: "small" } }); assert.equal(await e.start(start), "th9"); assert.equal(s.cli(), "");
-  assert.deepEqual(s.calls.at(-1), { name: "t3_thread_launch", args: { projectId: "p2", title: "demo: engineer-1", message: "hi", runtimeMode: "auto", workspaceStrategy: { type: "worktree", baseRef: "abc", branch: "team/engineer-1", startFromOrigin: false }, modelSelection: { instanceId: "claudeAgent", model: "big" } } });
+  const s = await fakeServer(), e = await s.connected(); assert.equal(await e.start({ ...start, on: { model: "big", effort: "low" } }), "th9"); assert.equal(s.cli(), "");
+  assert.deepEqual(s.calls.at(-1), { name: "t3_thread_launch", args: { projectId: "p2", title: "demo: engineer-1", message: "hi", runtimeMode: "auto", workspaceStrategy: { type: "worktree", baseRef: "abc", branch: "team/engineer-1", startFromOrigin: false }, modelSelection: { instanceId: "claudeAgent", model: "big", options: { effort: "low" } } } });
+  await e.start({ ...start, on: { model: "big" } }); assert.deepEqual(s.calls.at(-1)!.args.modelSelection, { instanceId: "claudeAgent", model: "big" }); await e.start(start); assert.equal("modelSelection" in s.calls.at(-1)!.args, false);
   s.thread({ runCount: 0 }); assert.equal((await e.status("th9")).state, "busy"); await assert.rejects(e.start({ ...start, repo: "/nowhere" }), /own project/); s.stop();
 });
 test("a refusal from T3 is passed on, a lost session is opened again, and an approval that ended is asked for again", async () => {

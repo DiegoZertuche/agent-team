@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Engine, SessionStatus } from "../../core/types.ts";
 import type { Context } from "../index.ts";
@@ -9,7 +11,7 @@ const IDLE = ["completed", "idle"], FAILED = ["failed", "error"];
 /** Claude Code sessions as T3 Code threads, driven by the `t3` command. T3 cannot stop a thread from
  *  the command line, so there is no `stop` here: the core stops an agent by not waking it again. */
 export default function t3(ctx: Context): Engine {
-  const bin = ctx.options.bin ?? "t3";
+  const bin = ctx.options.bin ?? "t3", provider = ctx.options.provider ?? "claudeAgent";
   const run = (args: string[]) => new Promise<any>((ok, bad) => {
     execFile(bin, ["thread", ...args], { maxBuffer: 32 << 20, timeout: 60_000 }, (e, out, err) => {
       if (e) return bad(new Error(`t3 thread ${args[0]}: ${(err || out).trim().slice(0, 300) || e.message}`));
@@ -62,15 +64,25 @@ export default function t3(ctx: Context): Engine {
 
   return {
     async start(a) {
-      const name = ctx.options.models?.[a.role] ?? ctx.options.model, provider = ctx.options.provider ?? "claudeAgent", title = `${ctx.project}: ${a.agent}`;
+      const { on } = a, title = `${ctx.project}: ${a.agent}`;
       const project = await projectId(a.repo);
       const r = (project && await tools.call("t3_thread_launch", { projectId: project, title, message: a.message, runtimeMode: "auto", // the command cannot choose this
-        workspaceStrategy: { type: "worktree", baseRef: a.base, branch: a.branch, startFromOrigin: false }, ...(name && { modelSelection: { instanceId: provider, model: name } }) }))
-        ?? await run(["start", "--title", title, ...(name ? ["--provider", provider, "--model", name] : []), "--worktree", a.base, "--branch", a.branch, "--json", a.repo, a.message]);
+        workspaceStrategy: { type: "worktree", baseRef: a.base, branch: a.branch, startFromOrigin: false }, ...(on && { modelSelection: { instanceId: provider, model: on.model, ...(on.effort && { options: { effort: on.effort } }) } }) }))
+        ?? await run(["start", "--title", title, ...(on ? ["--provider", provider, "--model", on.model, ...(on.effort ? ["--option", `effort=${on.effort}`] : [])] : []), "--worktree", a.base, "--branch", a.branch, "--json", a.repo, a.message]);
       const id = r.threadId ?? r.thread?.threadId;
       if (!id) throw new Error(`T3 did not return a thread id: ${JSON.stringify(r).slice(0, 200)}`);
       sent.set(id, { runs: 0, at: Date.now() });
       return id;
+    },
+    /** T3 keeps a list of all models it knows. "ultrathink" is only a word in the prompt, and "ultracode" would have every agent start a team of its own, so those are not levels here. */
+    async models() {
+      try {
+        const all = JSON.parse(readFileSync(join(process.env.T3CODE_HOME || join(homedir(), ".t3"), "userdata/model-manifest.json"), "utf8")).manifest.providers, p = all[provider] ?? all.claudeAgent;
+        return p.models.map((m: any) => {
+          const e = p.profiles[m.profile]?.capabilities?.optionDescriptors?.find((o: any) => o.id === "effort"), levels = (e?.options ?? []).filter((o: any) => o.id !== "ultracode" && !e.promptInjectedValues?.includes(o.id));
+          return { name: m.slug, label: m.name, aka: m.aliases ?? [], efforts: levels.map((o: any) => o.id), usual: levels.find((o: any) => o.isDefault)?.id, old: m.status !== "current" };
+        });
+      } catch { return []; } // another version may keep it somewhere else
     },
     async wake(id, text) {
       const { runCount, archived } = await show(id);

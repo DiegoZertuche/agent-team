@@ -11,8 +11,9 @@ import { Runner } from "./core/runner.ts";
 import { Store } from "./core/store.ts";
 import { Refused, Team } from "./core/team.ts";
 import { follow } from "./guardrails/transcript.ts";
+import { setWish, wishesOf } from "./models.ts";
 import { playbook } from "./playbook.ts";
-import { config, git, home, project } from "./project.ts";
+import { config, git, home, project, settings } from "./project.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const { repo, name, dir } = project(process.argv[2] ?? process.cwd());
@@ -45,15 +46,25 @@ team.onJoined = (keys) => { for (const k of keys) giveCommand(k.name, k.key); };
 if (!store.agent("coordinator")) team.onJoined(team.join("coordinator"));
 team.sized();
 
-/** The person can change the limits while the team runs. If what is in the file cannot work, the team goes on with what it had. */
-function readLimits() {
-  let why: string | null = null;
-  try {
+/** The person can change the limits and the models while the team runs. If what is in the file cannot work, the team goes on with what it had. */
+async function readSettings() {
+  await part("limits", () => {
     const now = config(repo).limits;
     if (!isDeepStrictEqual(now, team.limits)) { team.limits = now; store.log("you", "limits", now); team.sized(); }
-  } catch (e) { why = `not changed. ${(e as Error).message}`; }
-  if (store.get("error:limits") !== why) store.set("error:limits", why);
+  });
+  let set: Record<string, any>; try { set = settings(repo).engine ?? {}; } catch { return; } // said above already
+  const text = JSON.stringify(set); if (text === read && !store.get("error:models")) return;
+  if (await part("models", async () => { team.wishes = wishesOf(set, await team.models()); })) read = text;
 }
+async function part(what: string, f: () => void | Promise<void>): Promise<boolean> {
+  let why: string | null = null;
+  try { await f(); } catch (e) { why = `not changed. ${(e as Error).message}`; }
+  if (store.get("error:" + what) !== why) store.set("error:" + what, why);
+  return !why;
+}
+team.models = async () => (await engine.models?.()) ?? [];
+let read = JSON.stringify(cfg.engine); team.wishes = wishesOf(cfg.engine, await team.models());
+team.onWish = async (role, on) => { setWish(repo, role, on); await readSettings(); };
 
 const runner = new Runner(team, engine, {
   repo, briefing: playbook(team, repo, wrapper), follow, autostart: cfg.start !== "manual",
@@ -108,4 +119,4 @@ async function stop() {
   await messages.close?.().catch(() => {}); process.exit(0);
 }
 process.on("SIGTERM", stop); process.on("SIGINT", stop);
-while (!stopping) { readLimits(); await runner.tick(); await new Promise((r) => setTimeout(r, cfg.tick_ms)); }
+while (!stopping) { await readSettings(); await runner.tick(); await new Promise((r) => setTimeout(r, cfg.tick_ms)); }

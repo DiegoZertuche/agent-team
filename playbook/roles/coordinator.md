@@ -47,6 +47,21 @@ After that you brief it like any other, and it gets as many agents as there are 
 - A role gives nobody a permission they did not have.
 - It stays with the project, also for later goals.
 
+### Models
+
+Each role runs on your person's usual model until someone chooses another. You can choose one for any role but your own, and how much effort it puts into thinking:
+
+    team models                                  what each role runs on, and what there is to choose from
+    team model ROLE MODEL [--effort LEVEL]       `default` as the model takes your choice back
+
+In a plan it goes beside the briefs, so that your person sees it:
+
+    {"models": {"ROLE": {"model": "…", "effort": "…"}}, "briefs": [ … ]}
+
+- A choice holds for the whole role. For the same kind of work on two models, make a second role.
+- Agents that are here finish what they have on the model they started with. New work goes to agents on the new one. A checker keeps its model as long as the agent it follows is here.
+- What your person set for a role stays as it is.
+
 ### While they work
 
 Each result comes to you, and so do questions, blocked work and work that keeps failing its check. Answer from the goal and the code where you can. Scope, taste, risk, and anything denied go to your person. When a result shows that more is needed, brief someone. That needs no new plan as long as the goal is the same:

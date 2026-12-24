@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { Agent, Limits, Made, Messages, Post, Role, Task } from "./types.ts";
+import type { Agent, Choice, Limits, Made, Messages, Model, Post, Role, Task, Wishes } from "./types.ts";
+import { chosen, same, says } from "./models.ts";
 import { mostOf } from "./types.ts";
 import { Store } from "./store.ts";
 import type { Code } from "./code.ts";
@@ -14,8 +15,8 @@ export type Actor = { name: string; role: Role };
 export type CheckRun = { commit: string; ok: boolean; output: string };
 /** What one agent asks another for. `to` is a role, or the name of an agent that is already here. */
 export type Brief = { to: string; title: string; body?: string; done: string; files: string[]; needs?: number[]; verify?: boolean; reviewer?: string };
-/** The first briefs for a goal, which the person approves together, with the roles that have to be made for them. `needs` names the keys of earlier ones. */
-export type Plan = { roles?: { name: string; text: string }[]; briefs: (Omit<Brief, "to" | "needs"> & { key: string; role: string; needs?: string[] })[] };
+/** The first briefs for a goal, which the person approves together, with the roles that have to be made for them and the models that roles should run on. `needs` names the keys of earlier ones. */
+export type Plan = { roles?: { name: string; text: string }[]; models?: Record<Role, string | Choice | null>; briefs: (Omit<Brief, "to" | "needs"> & { key: string; role: string; needs?: string[] })[] };
 /** What one brief can have changed. What is left out stays as it is, and `add` goes below the body. */
 export type Change = { title?: string; body?: string; add?: string; done?: string; files?: string[]; needs?: number[]; verify?: boolean };
 /** you: the person. pass: from the team's own program for the person, who hears of it through the coordinator. change: its brief reads differently now. note: from its checker. talk: another agent that mentioned it. news: something happened.
@@ -59,6 +60,12 @@ export class Team {
   onJoined: (keys: Joined[]) => void = () => {};
   /** Gets the person's attention outside the board: something waits for them, or the goal is met. */
   alert: (text: string) => void = () => {};
+  /** What the person set about models. */
+  wishes: Wishes = { roles: {} };
+  /** Writes what the person chose for a role into the team's settings, and reads them again. */
+  onWish: (role: Role, on: Choice | undefined) => void | Promise<void> = () => {};
+  /** The models that the engine can run agents on. */
+  models: () => Promise<Model[]> = async () => [];
   /** The notes as they are in the person's own branch, or "" when there are none. */
   memoryFile: () => string = () => "";
   constructor(store: Store, messages: Messages, limits: Limits, code: Code) {
@@ -359,6 +366,48 @@ export class Team {
     return `${r.name}, as ${named(r.by)} describes it:\n\n${r.text}`;
   }
 
+  // ---- models ----
+
+  private picked() { return (this.store.all("select * from models order by rowid") as { role: Role; model: string; effort: string }[]).filter((r) => this.wishes.may?.includes(r.model) !== false && !this.fixed(r.role)).map((r) => ({ role: r.role, on: { model: r.model, ...(r.effort && { effort: r.effort }) } as Choice })); }
+  private fixed(role: Role): Choice | undefined { return Object.hasOwn(this.wishes.roles, role) ? this.wishes.roles[role] : undefined; }
+  /** What agents of this role start on: what the person set for it, or else what the coordinator chose, or else what the person set for everyone. Undefined: the engine's own default. */
+  runsOn(role: Role): Choice | undefined { return this.fixed(role) ?? this.picked().find((r) => r.role === role)?.on ?? this.wishes.all; }
+  /** It started on something else than its role runs on now. */
+  private dated(a: Agent): boolean { return a.state !== "new" && !same(JSON.parse(this.store.get("on:" + a.name) ?? "null"), this.runsOn(a.role)); }
+  /** What someone wants a role to run on, if they can decide that. Undefined: no choice of their own. `coming`: roles that are about to be made. */
+  private async choice(by: Actor, role: Role, model: unknown, effort?: unknown, coming: Role[] = []): Promise<Choice | undefined> {
+    const all = await this.models(), roles = [...new Set([...EVERY_TEAM, ...this.made().map((r) => r.name), ...coming])], set = this.fixed(role), { may } = this.wishes;
+    if (!roles.includes(role)) refuse(`there is no role "${role}". There are: ${roles.join(", ")}`);
+    if (by.role !== "person") {
+      if (role === "coordinator") refuse("you run on your model already, and only your person can change what a coordinator runs on");
+      if (set) refuse(`your person set what a ${role} runs on: ${says(set, all)}. That stays. If something else would be better, \`team ask\``);
+      if (may && !may.length) refuse("your person chooses the models here");
+      if (!all.length) refuse("the engine does not say which models it has, so only your person can choose one");
+    }
+    if (model === "default") return effort === undefined ? undefined : refuse("an effort needs a model that it is for");
+    return chosen(all, model, effort, refuse, by.role === "person" ? all : all.filter((m) => (may ? may.includes(m.name) : !m.old)));
+  }
+  private pickFor(by: string, role: Role, on: Choice | null | undefined) {
+    if (on) this.store.run("insert into models values(?,?,?) on conflict(role) do update set model=excluded.model, effort=excluded.effort", role, on.model, on.effort ?? "");
+    else this.store.run("delete from models where role=?", role);
+    this.store.log(by, "model", { role, ...(on ?? { model: "default" }) });
+  }
+  /** Choose what new agents of a role run on. */
+  async model(by: Actor, role: Role, model: string, effort?: string): Promise<string> {
+    if (!leads(by)) refuse("only the coordinator chooses models. If another one would do better, tell @coordinator on the board");
+    const on = await this.choice(by, role, model, effort);
+    if (by.role === "person") { await this.onWish(role, on); this.store.log("you", "model", { role, ...(on ?? { model: "default" }) }); } else this.pickFor(by.name, role, on);
+    return `${role} runs on ${says(this.runsOn(role), await this.models())} from now on. ${role === "coordinator" ? "The one that is here keeps its model" : role === "checker" ? "One that is here keeps its model as long as the agent it follows is here" : "Agents that are here finish what they have on the model they started with, and new work goes to agents on this one"}`;
+  }
+  /** What each role runs on, who decided that, and what there is to choose from. */
+  async whichModels(): Promise<string> {
+    const all = await this.models(), { may } = this.wishes, offer = all.filter((m) => (may ? may.includes(m.name) : !m.old)), roles = [...EVERY_TEAM, ...this.made().map((r) => r.name)];
+    const why = (r: Role) => (this.fixed(r) ? "(your person set this, and it stays)" : this.picked().some((p) => p.role === r) ? "(the coordinator chose this)" : this.wishes.all ? "(your person's usual one)" : "");
+    const levels = (m: Model) => (m.efforts.length ? `effort: ${m.efforts.map((e) => (e === m.usual ? `${e} (normally)` : e)).join(", ")}` : "");
+    return [...table(roles.map((r) => [r, says(this.runsOn(r), all), why(r)])), "", ...(!all.length ? ["The engine does not say which models it has, so only your person can choose one."]
+      : !offer.length ? ["Your person chooses the models here."] : ["To choose from:", "", ...table(offer.map((m) => [m.name, m.aka.length ? `(or: ${m.aka[0]})` : "", levels(m)]))])].join("\n");
+  }
+
   // ---- briefs ----
 
   waitingOn(t: Task): number[] { return t.needs.filter((n) => this.store.task(n)?.state !== "done"); }
@@ -489,7 +538,8 @@ export class Team {
     const tasks = this.store.tasks(), of = (a: Agent) => tasks.filter((o) => o.holder === a.name || o.assignee === a.name);
     const knows = (a: Agent) => of(a).some((o) => o.state === "done" && overlap(o.files, t.files));
     const free = this.store.agents().filter((a) => a.role === t.role && this.able(a.name) && !this.holding(a.name)).sort((a, b) => Number(knows(b)) - Number(knows(a)));
-    return free.find((a) => !of(a).some((o) => OPEN.includes(o.state)))?.name ?? start(t.role) ?? free[0]?.name;
+    const right = free.filter((a) => !this.dated(a)); // one on a model that its role no longer runs on is asked only when there is no other way
+    return right.find((a) => !of(a).some((o) => OPEN.includes(o.state)))?.name ?? start(t.role) ?? (right[0] ?? free[0])?.name;
   }
   /** How many can do the work at one time. */
   get most(): number { return mostOf(this.limits); }
@@ -507,10 +557,10 @@ export class Team {
     const more = role === "verifier" ? 1 : 2 + (here.some((a) => a.role === "verifier") ? 0 : 1);
     return here.length + more <= this.limits.max_agents;
   }
-  /** Someone with nothing left to do, whose place another role can have. */
+  /** Someone with nothing left to do, whose place another role can have, or one of the same role on the model that it runs on now. */
   private unused(needed: Role): Agent | undefined {
     const tasks = this.store.tasks().filter((t) => OPEN.includes(t.state));
-    return this.store.agents().find((a) => works(a.role) && a.role !== needed && this.able(a.name)
+    return this.store.agents().find((a) => works(a.role) && (a.role !== needed || this.dated(a)) && this.able(a.name)
       && !tasks.some((t) => [t.holder, t.assignee, t.created_by].includes(a.name)) && this.store.all("select kind from wakes where agent=? and delivered is null", a.name).every((w) => ALONG.includes(w.kind))); // it is never woken for those, so they must not hold its place
   }
   /** Its work is over. It is not woken again, and neither is its checker. */
@@ -784,7 +834,10 @@ export class Team {
     const briefs = p.briefs ?? [], roles = p.roles ?? [], seen = new Set<string>();
     if (!briefs.length) refuse("the plan has no briefs");
     if (!Array.isArray(roles)) refuse('"roles" is a list, and each one has a "name" and a "text"');
-    p = { ...p, roles: roles.map(usable) };
+    const models: Record<Role, Choice | null> = {}, wanted = p.models ?? {};
+    if (typeof wanted !== "object" || Array.isArray(wanted)) refuse('"models" names a model for each role, such as { "researcher": "…" }, or { "researcher": { "model": "…", "effort": "…" } }');
+    p = { ...p, roles: roles.map(usable), models };
+    for (const [role, c] of Object.entries(wanted)) models[role] = (await (c && typeof c === "object" ? this.choice(by, role, c.model, c.effort, roles.map((r) => r.name)) : this.choice(by, role, c, undefined, roles.map((r) => r.name)))) ?? null;
     const kinds = [...new Set([...this.kinds(), ...roles.map((r) => r.name)])].filter(works);
     for (const b of briefs) {
       if (!b.key || seen.has(b.key)) refuse(`brief keys must be present and unique ("${b.key}")`);
@@ -798,6 +851,7 @@ export class Team {
     this.store.set("plan", JSON.stringify(p));
     const text = [`here is the plan. Reply "approve" in this thread, or say what to change.`, "",
       ...roles.flatMap((r) => [`${this.job(r.name) ? "Changed" : "New"} role: **${r.name}**`, quote(r.text.trim()), ""]),
+      ...(Object.keys(models).length ? [`Models: ${(await Promise.all(Object.entries(models).map(async ([r, c]) => `**${r}** on ${says(c ?? undefined, await this.models())}`))).join("; ")}.`, ""] : []),
       ...briefs.map((b, i) => `${i + 1}. **${b.role}**: ${b.title}${b.needs?.length ? `, after ${b.needs.map((n) => briefs.findIndex((x) => x.key === n) + 1).join(" and ")}` : ""}. Done when: ${b.done}${b.files.length ? ` _(${b.files.join(", ")})_` : ""}${b.reviewer === "you" ? " **You check this one.**" : b.verify ? " **A verifier checks this one.**" : ""}`), "", this.startsWith(briefs, kinds)].join("\n");
     await this.askPerson(by.name, text, "plan");
     return "the plan is with your person. End your turn; nothing starts until they approve.";
@@ -814,6 +868,7 @@ export class Team {
     const p = JSON.parse(this.store.get("plan") ?? refuse("there is no plan waiting for you")) as Plan, c = this.coordinator(), roles = (p.roles ?? []).map((r) => ({ ...r, was: !!this.job(r.name) }));
     this.store.tx(() => {
       for (const r of roles) this.keep(c.name, r);
+      for (const [role, on] of Object.entries(p.models ?? {})) this.pickFor(c.name, role, on as Choice | null);
       const ids = new Map<string, number>();
       for (const b of p.briefs) ids.set(b.key, this.brief({ name: c.name, role: "coordinator" }, { ...b, to: b.role, needs: (b.needs ?? []).map((n) => ids.get(n)!) }).id);
       this.store.set("plan", null);
@@ -843,7 +898,8 @@ export class Team {
     const headline = text.trim().split("\n")[0], from = Number(this.store.get("goal_from"));
     const added = this.store.all("select actor, data from log where kind='files.added' order by id").map((l) => ({ by: l.actor, ...JSON.parse(l.data) })).filter((l) => l.id > from).map((l) => `- ${l.files.join(", ")} (task ${l.id}, ${this.get(l.id).title}, by ${l.by})`);
     const noted = this.changes().map((c) => (c.why ? `- ${c.text} (${named(c.by)}: ${c.why})` : `+ ${c.text} (${named(c.by)})`));
-    text = [text.trim(), `Everything is in the branch \`${this.branch()}\`. Merging it is up to you.`, this.checks(), added.length && `Files added to a brief after it was written:\n${added.join("\n")}`, noted.length && `What the team wrote down:\n${noted.join("\n")}`].filter(Boolean).join("\n\n");
+    const all = await this.models(), models = this.picked().map((r) => `${r.role} on ${says(r.on, all)}`);
+    text = [text.trim(), `Everything is in the branch \`${this.branch()}\`. Merging it is up to you.`, this.checks(), models.length && `Models that the coordinator chose: ${models.join("; ")}`, added.length && `Files added to a brief after it was written:\n${added.join("\n")}`, noted.length && `What the team wrote down:\n${noted.join("\n")}`].filter(Boolean).join("\n\n");
     this.store.set("memory_changes", null);
     this.store.set("goal_state", "finished"); this.store.log(by.name, "report", { text }); this.calls(by.name);
     await this.messages.post(by.name, `summary: @you ${text}`);
@@ -936,7 +992,7 @@ export class Team {
   state() {
     return {
       goal: this.store.get("goal"), goal_state: this.store.get("goal_state") ?? "none", paused: !!this.store.get("paused"),
-      agents: this.store.agents().map((a) => ({ name: a.name, role: a.role, watches: a.watches, state: a.state, activity: this.store.get("activity:" + a.name) ?? "" })),
+      agents: this.store.agents().map((a) => ({ name: a.name, role: a.role, watches: a.watches, state: a.state, activity: this.store.get("activity:" + a.name) ?? "", on: ((c) => (c ? says(c) : ""))(JSON.parse(this.store.get("on:" + a.name) ?? "null")) })),
       tasks: this.store.tasks().map((t) => ({ ...t, waiting_on: this.waitingOn(t) })),
       problems: this.store.all("select key, value from kv where key like 'error:%' order by key").map((r) => `${r.key.slice(6)}: ${r.value}`),
       asks: this.openAsks().map((a) => ({ id: a.id, from: a.agent, kind: a.kind, thread: a.thread, text: a.text })),
@@ -958,6 +1014,8 @@ function usable<R extends { name: string; text: string }>(r: R): R {
   if (typeof r.text !== "string" || !r.text.trim()) refuse(`say what the ${r.name} does. Each agent with that role reads this first`);
   return { ...r, text: r.text.trim() };
 }
+/** Rows with their columns below each other. */
+const table = (rows: string[][]) => { const wide = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length))); return rows.map((r) => r.map((c, i) => c.padEnd(wide[i])).join("  ").trimEnd()); };
 const leads = (by: Actor) => by.role === "coordinator" || by.role === "person";
 /** The command that shows a task's whole change, or on a second look only what changed since the first. One commit is often not all of it. */
 const seeing = (t: Task) => `git diff ${(t.sent_back || t.base).slice(0, 10)} ${t.commit_id.slice(0, 10)}${t.files.length ? ` -- ${t.files.map((f) => `'${f}'`).join(" ")}` : ""}`;

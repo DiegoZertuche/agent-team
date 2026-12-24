@@ -29,7 +29,7 @@ export default function scripted(ctx: Context): Engine {
     const run = async (args: string, input?: string) => { await hook(s.dir, "PreToolUse", { tool_name: "Bash", tool_input: { command: `team ${args}` } }); did(s.dir, { type: "tool_use", name: "Bash", input: { command: `team ${args}` } }); return sh(s.dir, `'${team}' ${args}`, input); };
     const id = text.match(/^(\d+)  working  /m)?.[1];
     if (s.agent === "coordinator") {
-      if (/approved the plan/.test(text)) { await run("edit 3 --add - --needs 1", "Keep it short."); await run("role scout -", "You look for what nobody asked about."); await run('brief scout "look around" --done "anything odd" --files none'); }
+      if (/approved the plan/.test(text)) { await run("edit 3 --add - --needs 1", "Keep it short."); await run("role scout -", "You look for what nobody asked about."); await run("model scout small --effort low"); await run('brief scout "look around" --done "anything odd" --files none'); }
       if (/Every brief is done/.test(text)) {
         await sh(s.dir, text.match(/`(git switch [^`]+)`/)![1]);
         await run('brief verifier "the whole result" --done "both files say what they should" --files none --body -', "open both\nand read them");
@@ -63,6 +63,7 @@ export default function scripted(ctx: Context): Engine {
   }
   return {
     async start(a) {
+      const seen = join(process.env.HOME!, "ran-on.json"); writeFileSync(seen, JSON.stringify({ ...(existsSync(seen) ? JSON.parse(readFileSync(seen, "utf8")) : {}), [a.agent]: a.on ?? null }));
       const dir = join(ctx.dir, "wt-" + a.agent); execFileSync("git", ["worktree", "add", "-q", "-b", a.branch, dir, a.base], { cwd: a.repo });
       all[a.agent] = { agent: a.agent, dir, status: { state: "idle", workdir: dir } }; save();
       await hook(dir, "SessionStart"); return a.agent;
@@ -73,6 +74,7 @@ export default function scripted(ctx: Context): Engine {
     },
     async status(id) { return all[id].status; },
     async link(id) { return `scripted://${id}`; },
+    async models() { return [{ name: "big-2", label: "Big", aka: ["big"], efforts: ["low", "high"] }, { name: "small-2", label: "Small", aka: ["small"], efforts: ["low"] }]; },
     async prepare(repo) { return `the engine knows ${repo} now`; },
   };
 }

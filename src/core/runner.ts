@@ -83,7 +83,8 @@ export class Runner {
       if (s.get("goal_state") !== "active" || s.get("paused")) return;
       await this.team.messages.setup([a.name]); // so that it can post under its own name
       if (!this.opts.autostart) { s.set("activity:" + a.name, "needs a session: start one and run `team adopt`"); return; }
-      const session = await this.engine.start({ agent: a.name, role: a.role, repo: this.opts.repo, message: PROBE, ...this.opts.place(a) });
+      const on = this.team.runsOn(a.role), session = await this.engine.start({ agent: a.name, role: a.role, repo: this.opts.repo, message: PROBE, ...this.opts.place(a), ...(on && { on }) });
+      s.set("on:" + a.name, on ? JSON.stringify(on) : null);
       this.setAgent(a, { session, state: "checking" });
       return;
     }

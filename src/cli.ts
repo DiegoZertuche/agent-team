@@ -38,6 +38,7 @@ Everyone
   search WORDS                            find posts on the board that have all of these words
   memory                                  what the team wrote down for later
   roles · role NAME                       the roles that were made for this project, or all of what one does
+  models                                  what each role runs on, and which models there are
   remember TEXT · forget N WHY            write down one fact, or take one out
   post TEXT [--thread ID]                 post on the board; mention with @name
 
@@ -52,6 +53,8 @@ Everyone who does the work, and the coordinator
   files N A,B                             let your task change more files
   ask TEXT                                goes to whoever briefed you, and from the coordinator to you
   role NAME TEXT                          (coordinator, or you) make a role for this project, or describe one anew
+  model ROLE MODEL [--effort LEVEL]       (coordinator, or you) choose what new agents of a role run on. What you choose stays,
+                                          and "default" as the model takes a choice back
   plan JSON · report TEXT                 (coordinator)
 
 Verifiers and checkers
@@ -62,7 +65,7 @@ TEXT can be "-" to read it from standard input.`;
 
 const argv = process.argv.slice(2), cmd = argv.some((a) => a === "--help" || a === "-h") ? "help" : argv.shift() ?? "help";
 const flags: Record<string, string | true> = {}, words: string[] = [];
-const VALUE = ["check", "protect", "remote", "thread", "title", "body", "add", "needs", "reviewer", "files", "done"], SWITCH = ["json", "verify", "phone"];
+const VALUE = ["check", "effort", "protect", "remote", "thread", "title", "body", "add", "needs", "reviewer", "files", "done"], SWITCH = ["json", "verify", "phone"];
 for (let i = 0; i < argv.length; i++) {
   const m = argv[i].match(/^--([a-z]+)$/);
   if (m && VALUE.includes(m[1])) flags[m[1]] = argv[++i] ?? fail(`--${m[1]} needs a value`);
@@ -73,7 +76,7 @@ function fail(m: string): never { console.error(`team: ${m}`); process.exit(1); 
 const text = (from: number) => { const w = words.slice(from).join(" "); return w && w !== "-" ? w : w === "-" ? readFileSync(0, "utf8") : ""; };
 
 /** Reads that are harmless anywhere. Everything else done with the person's key needs the person. */
-const READS = ["status", "tasks", "show", "log", "read", "search", "memory", "roles", "whoami"];
+const READS = ["status", "tasks", "show", "log", "read", "search", "memory", "roles", "models", "whoami"];
 
 /** An agent's session has the person's files at hand, so it could take the person's place by accident. */
 function personOnly() {
@@ -184,6 +187,7 @@ const parts = () => ({ body: long(flags.body), done: flags.done, files: list(fla
 const run: Record<string, () => Promise<string> | string> = {
   help: () => HELP, setup: setupOnly, init: setupOnly, up, office, hook, limits,
   role: () => (words.length > 1 ? rpc(cmd, { name: words[0], text: text(1) }) : rpc("roles", { name: words[0] })),
+  model: () => rpc(cmd, { name: words[0], model: words[1], effort: flags.effort }),
   where: () => process.env.TEAM_DIR || project(process.cwd()).dir,
   brief: () => rpc(cmd, { to: words[0] ?? "", title: words.slice(1).join(" "), ...parts(), reviewer: flags.reviewer }),
   edit: () => rpc(cmd, { id: num(words[0]), title: flags.title, add: long(flags.add), ...parts() }),
@@ -199,7 +203,7 @@ for (const c of ["open", "retry"]) run[c] = () => rpc(c, { agent: words[0] });
 for (const c of ["show"]) run[c] = () => rpc(c, { id: num(words[0]) });
 for (const c of ["pass", "fail", "block", "unblock", "cancel", "forget"]) run[c] = () => rpc(c, { id: num(words[0]), text: text(1) });
 for (const c of ["goal", "ask", "plan", "note", "remember", "search"]) run[c] = () => rpc(c, { text: text(0) });
-for (const c of ["tasks", "memory", "roles", "whoami", "approve", "pause", "resume", "board", "connect", "down"]) run[c] = () => rpc(c);
+for (const c of ["tasks", "memory", "roles", "models", "whoami", "approve", "pause", "resume", "board", "connect", "down"]) run[c] = () => rpc(c);
 
 try { const out = await (run[cmd] ?? (() => fail(`there is no command "${cmd}". Try \`team help\``)))(); if (out) console.log(out); }
 catch (e) { fail((e as Error).message); }

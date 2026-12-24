@@ -33,8 +33,18 @@ export type SessionStatus = {
   unsafe?: string;
 };
 
+/** What an agent runs on. `model` is the full name that the engine has for it. */
+export type Choice = { model: string; effort?: string };
+/** A model that the engine can run agents on. `aka`: shorter names for it. `efforts`: how much it can put into thinking, and `usual` is what it does by itself. `old`: works, but is not offered. */
+export type Model = { name: string; label: string; aka: string[]; efforts: string[]; usual?: string; old?: boolean };
+/** What the person set about models: for everyone, for a role, and which ones the coordinator may use. Without that last one it can use any. */
+export type Wishes = { all?: Choice; roles: Record<Role, Choice>; may?: string[] };
+
 export interface Engine {
-  start(a: { agent: string; role: Role; repo: string; branch: string; base: string; message: string }): Promise<string>;
+  /** `on`: the model for it. Without that, the engine uses its own default. */
+  start(a: { agent: string; role: Role; repo: string; branch: string; base: string; message: string; on?: Choice }): Promise<string>;
+  /** Optional: the models that agents can run on. Without it, or when it is empty, only the person can choose one. */
+  models?(): Promise<Model[]>;
   /** Deliver a message. The runner only calls this when the session is idle. */
   wake(session: string, text: string): Promise<void>;
   status(session: string): Promise<SessionStatus>;

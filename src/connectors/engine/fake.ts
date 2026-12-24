@@ -1,8 +1,8 @@
-import type { Engine, Role, SessionStatus } from "../../core/types.ts";
+import type { Choice, Engine, Role, SessionStatus } from "../../core/types.ts";
 
 /** Sessions that only record what they were sent. A test decides when each one is busy, idle or dead. */
 export class FakeEngine implements Engine {
-  sessions = new Map<string, { agent: string; role?: Role; base?: string; branch: string; inbox: string[]; status: SessionStatus }>();
+  sessions = new Map<string, { agent: string; role?: Role; base?: string; branch: string; on?: Choice; inbox: string[]; status: SessionStatus }>();
   /** Lets a test act as the agent: called with every message after the session has gone busy. */
   onMessage: (agent: string, text: string) => Promise<void> | void = () => {};
   workdir: (agent: string) => string | undefined = () => undefined;
@@ -13,9 +13,9 @@ export class FakeEngine implements Engine {
   async tidy(id: string, over: boolean) { const { agent, status } = this.sessions.get(id)!, can = this.tidies && status.state === "idle"; if (can) this.tidied.push(`${agent} ${over ? "over" : "resting"}`); return can; }
   hushed: string[] = [];
   hush?: (id: string) => Promise<void> = async (id) => { this.hushed.push(this.sessions.get(id)!.agent); };
-  async start(a: { agent: string; role?: Role; base?: string; branch: string; message: string }) {
+  async start(a: { agent: string; role?: Role; base?: string; branch: string; on?: Choice; message: string }) {
     const id = `s-${a.agent}-${this.sessions.size + 1}`;
-    this.sessions.set(id, { agent: a.agent, role: a.role, base: a.base, branch: a.branch, inbox: [], status: { state: "idle", workdir: this.workdir(a.agent) } });
+    this.sessions.set(id, { agent: a.agent, role: a.role, base: a.base, branch: a.branch, on: a.on, inbox: [], status: { state: "idle", workdir: this.workdir(a.agent) } });
     await this.wake(id, a.message);
     return id;
   }
