@@ -1,0 +1,22 @@
+name: Something does not work
+description: The team, the office or the command does something it should not
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How can someone else see it happen?
+      description: The commands you ran, or what the team was doing.
+  - type: textarea
+    attributes:
+      label: What the team says
+      description: "`team status` and the last lines of `team log`. Both can have parts of your goal and your code in them, so take out what is private."
+      render: text
+  - type: input
+    attributes:
+      label: Versions
+      description: "macOS, `node --version`, `t3 --version`, `openboard --version`, `claude --version`"

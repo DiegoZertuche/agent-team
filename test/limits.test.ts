@@ -33,8 +33,8 @@ test("the list shows each limit as it is, what it does and how to change it, and
   assert.match(l, /^max_working +7 .*\(normally 20\)/m); assert.match(l, /^wakes_per_hour +200 (?!.*normally)/m); assert.match(l, /team limits max_working 40/); assert.doesNotMatch(l, /only \d+ fit/);
   assert.match(showLimits(limitsOf({ max_working: 50, max_agents: 60 })), /only 28 fit.*max_agents/);
 });
-test("the README lists every limit with the number it really has", () => {
-  const rows = [...readFileSync(join(ROOT, "README.md"), "utf8").matchAll(/^\| `(\w+)` \| (\d+) \|/gm)].map((m) => [m[1], Number(m[2])]); assert.deepEqual(rows, Object.entries(DEFAULT_LIMITS));
+test("the settings page lists every limit with the number it really has", () => {
+  const rows = [...readFileSync(join(ROOT, "docs/settings.md"), "utf8").matchAll(/^\| `(\w+)` \| (\d+) \|/gm)].map((m) => [m[1], Number(m[2])]); assert.deepEqual(rows, Object.entries(DEFAULT_LIMITS));
 });
 test("the command shows limits to anyone, and changes them only for the person", (t) => {
   const r = repo(t); execFileSync("git", ["init", "-q"], { cwd: r.at }); mkdirSync(join(r.at, "sub"));

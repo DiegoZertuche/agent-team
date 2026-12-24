@@ -2,9 +2,20 @@
   "name": "agent-team",
   "version": "0.1.0",
   "private": true,
-  "description": "Run a team of coding agents: one core, with sockets for messages and the agent engine.",
+  "description": "Give a goal to a team of coding agents. Watch them work, and talk to any of them.",
+  "license": "MIT",
+  "author": "Diego Zertuche",
+  "repository": { "type": "git", "url": "git+https://github.com/DiegoZertuche/agent-team.git" },
   "type": "module",
   "engines": { "node": ">=22.18" },
   "bin": { "team": "bin/team" },
-  "scripts": { "test": "node --no-warnings --test test/*.test.ts" }
+  "scripts": {
+    "test": "node --no-warnings --test test/*.test.ts",
+    "types": "tsc",
+    "pictures": "node --no-warnings docs/pictures/make.ts"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
+  }
 }
