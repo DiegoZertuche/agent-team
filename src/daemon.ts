@@ -3,14 +3,15 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { loadEngine, loadMessages } from "./connectors/index.ts";
 import { Code } from "./core/code.ts";
 import { command } from "./core/commands.ts";
 import { Runner } from "./core/runner.ts";
 import { Store } from "./core/store.ts";
 import { Refused, Team } from "./core/team.ts";
-import type { Agent } from "./core/types.ts";
 import { follow } from "./guardrails/transcript.ts";
+import { playbook } from "./playbook.ts";
 import { config, git, home, project } from "./project.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -44,15 +45,18 @@ team.onJoined = (keys) => { for (const k of keys) giveCommand(k.name, k.key); };
 if (!store.agent("coordinator")) team.onJoined(team.join("coordinator"));
 team.sized();
 
-/** The playbook is plain text. A repo can replace any page by keeping its own copy in .team/playbook. */
-function page(p: string) { const own = join(repo, ".team/playbook", p); return readFileSync(existsSync(own) ? own : join(ROOT, "playbook", p), "utf8"); }
-const briefing = (a: Agent) => (a.role === "checker" ? ["roles/checker.md"] : ["PROTOCOL.md", `roles/${a.role}.md`]).map(page).join("\n\n").replace(/\{\{(\w+)\}\}/g, (_, k) => ({
-  name: a.name, role: a.role, team: wrapper(a.name), watches: a.watches ?? "nobody", goal: store.get("goal") ?? "none yet", memory: team.memory(a.name), branch: team.branch(),
-  check: cfg.check || "not set, so use whatever this project tests itself with", max_working: String(team.most),
-} as Record<string, string>)[k] ?? `{{${k}}}`);
+/** The person can change the limits while the team runs. If what is in the file cannot work, the team goes on with what it had. */
+function readLimits() {
+  let why: string | null = null;
+  try {
+    const now = config(repo).limits;
+    if (!isDeepStrictEqual(now, team.limits)) { team.limits = now; store.log("you", "limits", now); team.sized(); }
+  } catch (e) { why = `not changed. ${(e as Error).message}`; }
+  if (store.get("error:limits") !== why) store.set("error:limits", why);
+}
 
 const runner = new Runner(team, engine, {
-  repo, briefing, follow, autostart: cfg.start !== "manual",
+  repo, briefing: playbook(team, repo, wrapper), follow, autostart: cfg.start !== "manual",
   place: (a) => ({ base: team.startsAt(a.name), branch: code.free(`team/${a.name}`) }),
 });
 
@@ -104,4 +108,4 @@ async function stop() {
   await messages.close?.().catch(() => {}); process.exit(0);
 }
 process.on("SIGTERM", stop); process.on("SIGINT", stop);
-while (!stopping) { await runner.tick(); await new Promise((r) => setTimeout(r, cfg.tick_ms)); }
+while (!stopping) { readLimits(); await runner.tick(); await new Promise((r) => setTimeout(r, cfg.tick_ms)); }

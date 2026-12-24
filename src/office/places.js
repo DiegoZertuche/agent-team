@@ -22,7 +22,7 @@ export const TALL = {
 const LOUNGE = 4, BELOW = 60; // seats. Verifiers have no desk, so for them the lounge goes on below
 
 export const says = (doing, plan) => plan.short[doing] ?? SAYS[doing];
-export const worker = (a) => a.role === "researcher" || a.role === "engineer";
+export const worker = (a) => !["coordinator", "verifier", "checker"].includes(a.role); // also with a role that was made for the project
 export const calls = (a) => a.doing === "asking" || a.doing === "reporting"; // a coordinator that has something for the person walks to them
 export const rests = (a) => a.doing === "idle" || a.doing === "awaiting-fix";
 

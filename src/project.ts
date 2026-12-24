@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { DEFAULT_LIMITS, type Limits } from "./core/types.ts";
+import type { Limits } from "./core/types.ts";
+import { limitsOf } from "./limits.ts";
 
 export const git = (dir: string, ...a: string[]) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 32 << 20 });
 /** What git itself said when it failed. */
@@ -35,10 +36,5 @@ export function config(repo: string): Config {
   const file = join(repo, ".team/config.json");
   if (!existsSync(file)) throw new Error("this repo has no team yet. Run `team up`");
   const c = JSON.parse(readFileSync(file, "utf8"));
-  for (const k of Object.keys(c.limits ?? {})) if (!(k in DEFAULT_LIMITS)) throw new Error(`.team/config.json: there is no limit called "${k}"`);
-  const limits = { ...DEFAULT_LIMITS, ...c.limits };
-  if (limits.max_agents < 5) throw new Error(".team/config.json: max_agents must be at least 5: the coordinator, someone who does the work, a checker for each of them, and a verifier");
-  if (!(limits.max_working >= 1)) throw new Error(".team/config.json: max_working must be at least 1");
-  if (!(limits.seconds_for_checker >= 0 && limits.seconds_for_checker <= 240)) throw new Error(".team/config.json: seconds_for_checker must be from 0 to 240, because a command that waits longer than that is cut off");
-  return { check: "", start: "auto", alerts: true, tick_ms: 3000, ...c, limits };
+  return { check: "", start: "auto", alerts: true, tick_ms: 3000, ...c, limits: limitsOf(c.limits) };
 }

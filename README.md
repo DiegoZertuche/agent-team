@@ -81,7 +81,9 @@ Say what should happen and why, how you will know it is done, and what to leave 
 | **Researcher** | Finds things out: how something works, why it breaks, which way is best. |
 | **Engineer** | Builds, checks its own work, and brings it into the team's branch. |
 | **Verifier** | Checks one finished piece of work when someone asks for that, and then leaves. It is always a new one, so it has seen none of the history. |
-| **Checker** | Follows one coordinator, researcher or engineer while it works, reads what it thinks and does, and sends it a note when something looks wrong. It gives advice and cannot stop anyone. |
+| **Checker** | Follows one of the others while it works, except a verifier, reads what it thinks and does, and sends it a note when something looks wrong. It gives advice and cannot stop anyone. |
+
+**The coordinator can make more roles.** When your project needs a kind of work that none of these covers, it writes down what such an agent does, and can then start as many of them as it needs. A role that comes with a plan is part of what you approve. One that it makes later is posted on the board. These agents work by the same rules as researchers and engineers: each has a checker, can change the files in its brief, and can brief others. A role gives no agent a permission it did not have. It stays with the project for later goals. `team roles` lists them, and you can make or change one yourself with `team role NAME "what it does"`.
 
 The team is not a fixed size, and the coordinator decides how big it gets: every brief that can start gets an agent, a new one if nobody is free. The limits below are only a ceiling.
 
@@ -108,7 +110,7 @@ These parts are choices of this project: you approve the first briefs, work is r
      (next: slack)                     (next: claude)
 ```
 
-- **A brief starts a job.** It says what is needed, why, how anyone can tell it is finished, and which files may change. How to do it is up to whoever gets it. The coordinator, researchers and engineers can all write one, and the result goes back to whoever wrote it.
+- **A brief starts a job.** It says what is needed, why, how anyone can tell it is finished, and which files may change. How to do it is up to whoever gets it. Everyone but verifiers and checkers can write one, and the result goes back to whoever wrote it.
 - **The board is for talk while the work goes on**: questions, findings, decisions. You can read all of it and join in. The core keeps the list of work itself, so an agent that dies gives its work back.
 - **Agents share the code the way colleagues do.** Each brief gets its own branch. Its engineer brings the finished work into one branch for the goal, `team/result`. Nothing is locked: two agents can change the same file at the same time.
 - **They know what the others are doing.** Every brief lists who is at work, on what and in which files. When two share a file, the program tells both right away, and they agree on the board who changes what. A file that a brief does not list has to be added first, so that others hear about it.
@@ -118,7 +120,7 @@ These parts are choices of this project: you approve the first briefs, work is r
 - **A brief can change while someone works on it.** Whoever wrote it, the coordinator or you can use `team edit 3 --add "…"`, or replace one part of it. Whoever has it hears what is new at the next step and cannot hand in before that. The log keeps how it read before.
 - **The team remembers.** Agents write down facts and decisions that would otherwise have to be found out again, and every new agent reads them. The notes reach you in `.team/memory.md` on the finished branch, and the report lists what was added and what was taken out, with the reason. Edit the file by hand if you like: your version wins at the next goal. A note is never permission for anything.
 - **Messages arrive while an agent works.** A mention, an answer or a result reaches it at its next step, and so does anything you say. One that has nothing to do ends its turn, and the runner wakes it.
-- **Everyone at work sees what is new on the board.** The first line of each new post reaches the coordinator, researchers and engineers at their next step. Nobody is woken for it. Verifiers do not get these lines, so that they judge the work with fresh eyes. `team search` finds anything that was ever said.
+- **Everyone at work sees what is new on the board.** The first line of each new post reaches the coordinator and everyone who does the work at their next step. Nobody is woken for it. Verifiers do not get these lines, so that they judge the work with fresh eyes. `team search` finds anything that was ever said.
 - **A long job keeps its instructions.** When an agent's context is full, Claude Code replaces the older part with a summary. Right after that, the agent gets its full instructions again, with its task, the team's notes and what you told it since the goal was set.
 - **You can approve the tests first.** The coordinator can make the first brief a few tests that show whether the goal is met, and ask you to read them. Once you approve them, no agent can change them.
 - **You can talk to any agent.** Use `team tell engineer-1 "…"` or a post that mentions it. It cannot hand work in before it has heard you.
@@ -131,13 +133,13 @@ These parts are choices of this project: you approve the first briefs, work is r
 
 ## Limits
 
-Set them in `.team/config.json` under `limits`.
+`team limits` shows them, and `team limits max_working 40` changes one. They are kept in `.team/config.json` under `limits`, so you can also change them there. A team that is running follows a change within seconds. When you lower a limit, nobody at work is stopped.
 
 | Limit | Default | What it does |
 | --- | --- | --- |
-| `max_working` | 20 | how many researchers and engineers are here at one time. Briefs wait when the team is full |
-| `max_agents` | 60 | how many agents are here at one time, checkers and verifiers included. At least 5 |
-| `open_briefs_per_agent` | 20 | how many briefs a researcher or engineer can have open. The coordinator has no cap |
+| `max_working` | 20 | how many agents that do the work are here at one time: all but the coordinator, checkers and verifiers. Briefs wait when the team is full |
+| `max_agents` | 60 | how many agents are here at one time, checkers and verifiers included. At least 5. If you raise `max_working` and leave this alone, it grows along, to three times that number |
+| `open_briefs_per_agent` | 20 | how many briefs an agent can have open with others. The coordinator has no cap |
 | `replies_without_you` | 50 | after this many posts in a thread, it rests, and you are told. What agents say in it reaches the others later, or as soon as you post there |
 | `thread_rest_hours` | 1 | how long such a thread rests |
 | `wakes_per_hour` | 200 | the agent then rests, and you are told. A checker rests without telling you |
@@ -168,7 +170,7 @@ These rules keep honest agents from making mistakes. They are not a wall. All ag
 }
 ```
 
-`model` is for everyone, and `models` sets it for one role.
+`model` is for everyone, and `models` sets it for one role, also for one that the coordinator made.
 
 `use` can also be a path to your own file. It exports one function that returns a `Messages` or an `Engine`, both described in `src/core/types.ts`. Four functions make a message service, and four make an engine. The fakes in `src/connectors` are the shortest examples.
 

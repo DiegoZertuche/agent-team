@@ -57,11 +57,14 @@ export interface Engine {
   stop?(session: string): Promise<void>;
 }
 
-/** coordinator: takes the goal from the person, briefs the others, and says when it is met.
+/** The kind of work an agent does. Every team has these five, and the coordinator can make more for its project, which work like a researcher or an engineer.
+ *  coordinator: takes the goal from the person, briefs the others, and says when it is met.
  *  researcher: finds things out. engineer: builds, checks its own work and brings it into the team's branch.
  *  verifier: checks one finished piece, knowing nothing of its history, and then stops.
- *  checker: follows one coordinator, researcher or engineer as it works, and can only send it notes. */
-export type Role = "coordinator" | "researcher" | "engineer" | "verifier" | "checker";
+ *  checker: follows one agent of any role but verifier as it works, and can only send it notes. */
+export type Role = string;
+/** A role that was made for this project. `text` is what its agents are told about their work, and `by` is who wrote that. */
+export type Made = { name: Role; text: string; by: string };
 export type TaskState = "ready" | "working" | "blocked" | "review" | "done" | "canceled";
 
 /** The record of one brief: what someone asked for, who has it, and how it went. */
@@ -111,11 +114,11 @@ export type Agent = {
 };
 
 export type Limits = {
-  /** Researchers and engineers at one time. How many there really are is up to the coordinator, so this is only a ceiling. */
+  /** Agents that do the work at one time: all but the coordinator, checkers and verifiers. How many there really are is up to the coordinator, so this is only a ceiling. */
   max_working: number;
   /** All agents at one time, counting checkers and verifiers. */
   max_agents: number;
-  /** Open briefs a researcher or engineer may have written. The coordinator has no cap. */
+  /** Open briefs that anyone but the coordinator may have written. The coordinator has no cap. */
   open_briefs_per_agent: number;
   /** Agent posts in one thread since a person last posted there. */
   replies_without_you: number;
@@ -133,6 +136,9 @@ export type Limits = {
   /** Notes in the team's memory. Every new agent reads all of them. */
   memory_notes: number;
 };
+
+/** How many can do the work at one time, beside the coordinator, its checker and a verifier. Each brings a checker. */
+export const mostOf = (l: Limits) => Math.min(l.max_working, Math.floor((l.max_agents - 3) / 2));
 
 export const DEFAULT_LIMITS: Limits = {
   max_working: 20,

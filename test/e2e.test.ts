@@ -35,12 +35,12 @@ test("a goal goes from the person to a merged, checked result", { skip: missing,
     await until("the report", async () => JSON.parse(await team("status", "--json")).goal_state === "finished");
 
     const end = JSON.parse(await team("status", "--json"));
-    assert.deepEqual(end.tasks.map((t: any) => [t.role, t.state]), [["researcher", "done"], ["engineer", "done"], ["engineer", "done"], ["verifier", "done"]]);
+    assert.deepEqual(end.tasks.map((t: any) => [t.role, t.state]), [["researcher", "done"], ["engineer", "done"], ["engineer", "done"], ["scout", "done"], ["verifier", "done"]]);
     // One brief asked for a verifier, one engineer asked for one itself, and the coordinator had the whole looked at.
-    assert.deepEqual(new Set([end.tasks[1].reviewer, end.tasks[2].reviewer, end.tasks[3].holder]), new Set(["verifier-1", "verifier-2", "verifier-3"]));
+    assert.deepEqual(new Set([end.tasks[1].reviewer, end.tasks[2].reviewer, end.tasks[4].holder]), new Set(["verifier-1", "verifier-2", "verifier-3"]));
     assert.match(git("show", "team/result:.team/memory.md"), /^- names are in lower case \(researcher-1, /m); assert.match(await team("memory"), /names are in lower case/);
     assert.equal(git("log", "--format=%s", "-1", "--", ".team/memory.md").trim(), ""); // not in the person's own branch until they merge it
-    assert.match(end.tasks[3].body, /^open both\nand read them\n\nDone when: both files/); assert.deepEqual(end.tasks[3].files, []);
+    assert.match(end.tasks[4].body, /^open both\nand read them\n\nDone when: both files/); assert.deepEqual(end.tasks[4].files, []);
     assert.ok(end.agents.filter((a: any) => a.role === "verifier").every((a: any) => a.state === "stopped"));
     assert.match(end.tasks[2].body, /^Keep it short\.\n\nDone when: two\.txt says two/); assert.match(await team("log", "300"), /coordinator task\.edited \{"id":3/);
     const log = (await team("log", "900")).split("\n"), at = (what: RegExp) => log.findIndex((l) => what.test(l)), noted = log.find((l) => /engineer-\d-checker note/.test(l))!.match(/(engineer-\d)-checker/)![1];
@@ -53,6 +53,13 @@ test("a goal goes from the person to a merged, checked result", { skip: missing,
     const worker = end.agents.find((a: any) => a.role === "engineer"); assert.match(await team("log", "300"), new RegExp(`${worker.name} action \\{"tool":"Bash"`));
 
     assert.match(await team("log", "300"), /refused \{"cmd":"done"/);
+    // The coordinator made a role along the way, and its agent had a checker like the others.
+    assert.match(await team("roles"), /^- \*\*scout\*\*: You look for/); assert.ok(end.agents.some((a: any) => a.name === "scout-1-checker" && a.watches === "scout-1"));
+    // The person changes a limit while the team runs. A number that cannot work changes nothing, and they see why.
+    await team("limits", "max_working", "7"); await until("the new limit", async () => /you limits \{"max_working":7,/.test(await team("log", "300"))); assert.match(await team("limits"), /^max_working +7 /m);
+    const file = join(repo, ".team/config.json"), good = readFileSync(file, "utf8"); writeFileSync(file, good.replace('"max_working": 7', '"max_working": 0')); await until("the reason", async () => /limits: not changed\. .*max_working must be at least 1/.test(await team("status")));
+    writeFileSync(file, good); await until("no problem any more", async () => !/not changed/.test(await team("status")));
+    assert.equal((await team("log", "900")).match(/you limits /g)!.length, 1); // it took the number over once, and has it since
     // The person's words reach a busy agent through the repo's own hook, in the form Claude Code expects.
     const where = await team("where"), hook = (who: string, more: object) => { const cwd = join(where, `wt-${who}`); return execFileSync(join(home, ".agent-team/bin/team"), ["hook"], { cwd, env, encoding: "utf8", input: JSON.stringify({ cwd, ...more }) }); };
     const after = (who = worker.name) => hook(who, { hook_event_name: "PostToolUse", tool_name: "Bash" }), beside = (out: string) => JSON.parse(out).hookSpecificOutput.additionalContext as string;
@@ -74,7 +81,7 @@ test("a goal goes from the person to a merged, checked result", { skip: missing,
     await assert.rejects(new Promise((ok, bad) => execFile(TEAM, ["pause"], { cwd: repo, env: { ...env, TEAM_AS_PERSON: "", CLAUDECODE: "1" } }, (e, o, r) => (e ? bad(new Error(r)) : ok(o)))), /inside an agent session/);
     // The office shows this team, and what the person writes there reaches it.
     const link = new URL((await team("office")).split("\n")[0]), post = async (path: string, body: object, key = "") => await (await fetch(new URL(path, link.origin), { method: "POST", headers: { "x-office-key": key }, body: JSON.stringify(body) })).json() as any;
-    const { key } = await post("/sign-in", { code: link.hash.slice(1) }), [room] = (await post("/state", {}, key)).rooms; assert.deepEqual([room.name, room.up, room.goal, room.goal_state, room.done], ["demo", true, "add two files", "finished", 4]); assert.match(room.report, /team\/result/); assert.ok(room.agents[0].steps.length > 2);
+    const { key } = await post("/sign-in", { code: link.hash.slice(1) }), [room] = (await post("/state", {}, key)).rooms; assert.deepEqual([room.name, room.up, room.goal, room.goal_state, room.done], ["demo", true, "add two files", "finished", 5]); assert.match(room.report, /team\/result/); assert.ok(room.agents[0].steps.length > 2);
     assert.match((await post("/do", { room: room.id, cmd: "tell", args: { agent: "coordinator", text: "thank you all" } }, key)).text, /told coordinator/); await until("what the person wrote in the office", async () => /thank you all/.test(await team("log", "20"))); assert.match((await post("/do", { room: room.id, cmd: "answer", args: { id: 1, text: "approve" } }, key)).error, /no open question 1/); // a plan that is no longer there cannot be approved by a page that still shows it
     // A crash is named as one, and a restart keeps everything.
     process.kill(Number(execFileSync("pgrep", ["-f", `daemon.ts ${repo}`], { encoding: "utf8" })), "SIGKILL");

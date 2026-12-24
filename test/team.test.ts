@@ -92,7 +92,7 @@ test("a full team says so only when it is full", async () => {
 });
 test("the coordinator hears it when the team can get bigger or smaller, and only then", async () => {
   const x = await running(), said = () => wakes(x, "coordinator").filter((w) => /at the same time/.test(w)); x.t.sized(); x.store.run("update wakes set delivered=1"); x.t.sized(); assert.deepEqual(said(), []);
-  x.t.limits.max_working = 7; x.t.sized(); x.t.sized(); assert.equal(said().length, 1); assert.match(said()[0], /Up to 7 researchers and engineers/); assert.match(said()[0], /yours to decide/);
+  x.t.limits.max_working = 7; x.t.sized(); x.t.sized(); assert.equal(said().length, 1); assert.match(said()[0], /Up to 7 agents/); assert.match(said()[0], /yours to decide/);
   x.t.limits.max_agents = 9; x.t.sized(); assert.match(said()[1], /Up to 3 /); // the other limit can be the tighter one
   const y = await team(); y.t.setGoal(you, "ship it"); y.store.run("update wakes set delivered=1"); y.t.sized(); assert.deepEqual(wakes(y, "coordinator"), []); // a new one reads it in its instructions
 });
@@ -120,7 +120,7 @@ test("researchers and engineers can brief others, up to a cap that the coordinat
 });
 test("verifiers and checkers cannot hand out work", async () => {
   const x = await running({}, ["verifier-1", "engineer-1"]); x.t.addAgent("engineer-1-checker", "checker", "engineer-1");
-  for (const n of ["verifier-1", "engineer-1-checker"]) await noo(() => command(x.t, as(n), "brief", B("a")), /only the coordinator, researchers and engineers|a checker only/);
+  for (const n of ["verifier-1", "engineer-1-checker"]) await noo(() => command(x.t, as(n), "brief", B("a")), /verifiers do not give work|a checker only/);
 });
 test("a brief must say what is done when it is done, and which files it may change", async () => {
   const x = await running();
@@ -434,7 +434,7 @@ test("approve with a change is a change, and the old plan can no longer be appro
 test("a plan that breaks the rules is refused before the person sees it", async () => {
   const x = await running(); const bad = (p: any, why: RegExp) => noo(() => x.t.plan(lead, p), why), one = { key: "a", role: "engineer", title: "x", done: "d", files: ["a"] };
   await bad({ briefs: [] }, /no briefs/); await bad({}, /no briefs/);
-  await bad({ briefs: [{ ...one, role: "api maker" }] }, /researcher or engineer/); await bad({ briefs: [{ ...one, role: "verifier" }] }, /researcher or engineer/);
+  await bad({ briefs: [{ ...one, role: "api maker" }] }, /one of these roles: researcher, engineer\./); await bad({ briefs: [{ ...one, role: "verifier" }] }, /one of these roles: researcher, engineer\./);
   await bad({ briefs: [{ ...one, files: undefined }] }, /which files/); await bad({ briefs: [{ ...one, done: " " }] }, /how someone else can tell/);
   await bad({ briefs: [{ ...one, needs: ["z"] }] }, /must come earlier/); await bad({ briefs: [one, one] }, /unique/); await bad({ briefs: [{ ...one, reviewer: "engineer-1" }] }, /only "you"/);
   await noo(() => x.t.plan(e1, PLAN), /only the coordinator/); assert.equal(x.t.openAsks().length, 0);

@@ -12,7 +12,7 @@ const text = (a: Args) => String(a.text ?? "");
 /** These give work to someone else, so the person's latest word has to be heard first. */
 const HANDS_IN = ["done", "pass", "fail", "brief", "edit", "plan", "report"];
 /** A checker reads along and advises. It does no work and stops nobody. */
-const CHECKER = ["whoami", "status", "tasks", "show", "log", "read", "search", "memory", "note"];
+const CHECKER = ["whoami", "status", "tasks", "show", "log", "read", "search", "memory", "roles", "note"];
 
 /** The whole vocabulary of the `team` command. If it is not here, nobody can do it. */
 export async function command(team: Team, by: Actor, cmd: string, a: Args = {}): Promise<string> {
@@ -42,6 +42,8 @@ export async function command(team: Team, by: Actor, cmd: string, a: Args = {}):
     case "memory":
       if (a.save && by.role !== "coordinator") throw new Refused("only the coordinator reports the result, and the notes go with it");
       return a.save ? team.memoryToSave() : team.memory();
+    case "role": return team.role(by, String(a.name ?? ""), text(a));
+    case "roles": return team.roles(a.name);
     case "remember": return team.remember(by, text(a));
     case "forget": return team.forget(by, id(a), text(a));
     case "pass": return team.pass(by, id(a), text(a));

@@ -29,7 +29,7 @@ export default function scripted(ctx: Context): Engine {
     const run = async (args: string, input?: string) => { await hook(s.dir, "PreToolUse", { tool_name: "Bash", tool_input: { command: `team ${args}` } }); did(s.dir, { type: "tool_use", name: "Bash", input: { command: `team ${args}` } }); return sh(s.dir, `'${team}' ${args}`, input); };
     const id = text.match(/^(\d+)  working  /m)?.[1];
     if (s.agent === "coordinator") {
-      if (/approved the plan/.test(text)) await run("edit 3 --add - --needs 1", "Keep it short.");
+      if (/approved the plan/.test(text)) { await run("edit 3 --add - --needs 1", "Keep it short."); await run("role scout -", "You look for what nobody asked about."); await run('brief scout "look around" --done "anything odd" --files none'); }
       if (/Every brief is done/.test(text)) {
         await sh(s.dir, text.match(/`(git switch [^`]+)`/)![1]);
         await run('brief verifier "the whole result" --done "both files say what they should" --files none --body -', "open both\nand read them");
@@ -38,7 +38,8 @@ export default function scripted(ctx: Context): Engine {
         ...["one", "two"].map((n) => ({ key: n, role: "engineer", title: n, done: `${n}.txt says ${n}`, files: [`${n}.txt`, "list.txt"], needs: ["q"], verify: n === "one" }))] }));
     } else if (s.agent.endsWith("-checker")) {
       if (/DOES: Bash .*team done/.test(text) && /engineer/.test(s.agent)) await run('note "you handed that in without trying an empty file"');
-    } else if (s.agent.startsWith("researcher")) { if (id) { await run('remember "names are in lower case"'); await run(`done ${id} "one and two"`); } }
+    } else if (s.agent.startsWith("scout")) { if (id) { if (!/The coordinator made this role[\s\S]*> You look for what nobody asked about/.test(text)) throw new Error("the scout was not told what its role is"); await run(`done ${id} "nothing odd"`); } }
+    else if (s.agent.startsWith("researcher")) { if (id) { await run('remember "names are in lower case"'); await run(`done ${id} "one and two"`); } }
     else if (s.agent.startsWith("verifier")) {
       const [, sha] = text.match(/git switch --detach (\w+)/)!; if ((await sh(s.dir, "git rev-parse HEAD")).trim() !== sha) throw new Error("the verifier did not start at the commit it has to check");
       const m = text.match(/Check task (\d+)/); await run(m ? `pass ${m[1]} "looked at the commit"` : `done ${id} "both are there"`);

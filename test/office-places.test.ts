@@ -27,11 +27,11 @@ test("two verifiers that wait for a fix do not stand on each other", () => {
 });
 for (const [screen, plan] of [["a computer", WIDE], ["a phone", TALL]] as [string, Plan][]) test(`nobody stands on someone else on ${screen}, whoever comes, goes, works, rests or checks`, () => {
   let seed = 7; const pick = <T>(l: T[]) => l[(seed = (seed * 48271) % 2147483647) % l.length];
-  const does: Record<string, string[]> = { coordinator: ["idle", "working", "asking", "reporting"], researcher: ["idle", "working", "review", "asking-lead", "stuck", "broke-off", "arriving"], engineer: ["idle", "working", "review", "asking-lead", "waiting", "stuck", "broke-off", "arriving"], verifier: ["idle", "working", "awaiting-fix", "stuck", "broke-off", "arriving"] };
+  const does: Record<string, string[]> = { coordinator: ["idle", "working", "asking", "reporting"], researcher: ["idle", "working", "review", "asking-lead", "stuck", "broke-off", "arriving"], engineer: ["idle", "working", "review", "asking-lead", "waiting", "stuck", "broke-off", "arriving"], analyst: ["idle", "working", "review", "asking-lead", "arriving"], verifier: ["idle", "working", "awaiting-fix", "stuck", "broke-off", "arriving"] };
   for (let team = 0; team < 60; team++) {
     let crew = [one("coordinator", "idle")], n = 0; const most = pick([4, 7, 12, 20]);
     for (let step = 0; step < 120; step++) {
-      const a = pick(crew), role = pick(["researcher", "engineer", "verifier"]);
+      const a = pick(crew), role = pick(["researcher", "engineer", "analyst", "verifier"]);
       if (crew.length < most && pick([0, 1, 2]) === 0) crew.push(one(`${role}-${(n++ % 9) + 1}`, "arriving"));
       else if (a.role !== "coordinator" && pick([0, 1, 2, 3, 4, 5]) === 0) crew = crew.filter((x) => x !== a);
       else { a.doing = pick(does[a.role]); a.task = a.role === "verifier" ? { state: a.doing === "awaiting-fix" ? "working" : "review" } : undefined; a.boardUntil = pick([0, 0, 0, 1]); if (a.doing === "asking" || a.doing === "reporting") a.boardUntil = 0; }
@@ -48,6 +48,10 @@ test("a verifier is at the review table only while there is something to check",
   v.doing = "idle"; assert.equal(spots(crew)["verifier-1"], "checks"); // between two turns
   v.doing = "awaiting-fix"; v.task = waits.task; e.doing = "working"; assert.deepEqual(spots(crew), { coordinator: "desk", "engineer-1": "desk", "verifier-1": "lounge" });
   v.doing = "working"; v.task = checks.task; assert.equal(spots(crew)["verifier-1"], "checks");
+});
+test("an agent with a role that the coordinator made has a desk like anyone else who works", () => {
+  const crew = [one("coordinator", "idle"), one("engineer-1", "working"), one("analyst-1", "working"), one("analyst-1-checker", "idle", { role: "checker", watches: "analyst-1" })]; place(crew);
+  assert.deepEqual(crew[2].at, WIDE.desk(1)); assert.deepEqual(crew[3].at, [WIDE.desk(1)[0] - 31, WIDE.desk(1)[1] - 5]);
 });
 test("whoever stays keeps their place when others come and go", () => {
   const crew = [one("engineer-1", "idle"), one("engineer-2", "idle"), one("verifier-1", "awaiting-fix", waits), one("verifier-2", "awaiting-fix", waits)]; place(crew); const [, two, , four] = crew.map((a) => a.spot);
