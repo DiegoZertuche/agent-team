@@ -154,7 +154,7 @@ function label(a) {
 }
 function bubble(a, now) {
   if (now > a.bubbleUntil || !a.bubble || outFront(a)) return;
-  const board = a.boardUntil > now, t = clip(a.bubble, board ? 34 : 40), r = a.room, font = `400 ${L.type[2]}px ${MONO}`; ctx.font = font; const w = ctx.measureText(t).width + 14, x = board && !tall() ? a.x + 16 : Math.max(r.x + 6, Math.min(a.x - w / 2, r.x + r.w - w - 6)), y = board ? a.y - 12 : Math.max(r.y + 4, a.y - 50);
+  const board = !!a.spot?.startsWith("board"), t = clip(a.bubble, board ? 34 : 40), r = a.room, font = `400 ${L.type[2]}px ${MONO}`; ctx.font = font; const w = ctx.measureText(t).width + 14, x = board && !tall() ? a.x + 16 : Math.max(r.x + 6, Math.min(a.x - w / 2, r.x + r.w - w - 6)), y = board ? a.y - 12 : Math.max(r.y + 4, a.y - 50);
   box(x, y, w, 18, 6, C.surface, C.ink, 1); write(t, x + 7, y + 12.5, font);
 }
 
