@@ -260,7 +260,7 @@ test("a checker starts over with a new session of its agent, and follows only th
 });
 test("a checker with nothing to read does not keep the team from being quiet", async () => {
   const x = await running({}, []); x.t.brief(lead, B("a")); await ticks(x); x.t.cancel(lead, 1); await ticks(x, 6);
-  assert.equal(boxes(x, "engineer-1-checker").length, 1); assert.match(boxes(x, "coordinator").at(-1)!, /Everyone is idle/);
+  assert.equal(boxes(x, "engineer-1-checker").length, 1); assert.match(boxes(x, "coordinator").at(-2)!, /Everyone is idle/); assert.match(boxes(x, "coordinator").at(-1)!, /gone quiet/);
 });
 
 test("a checker at its hourly limit rests without asking the person, and later catches up", async () => {

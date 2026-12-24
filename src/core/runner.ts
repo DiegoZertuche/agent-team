@@ -57,7 +57,7 @@ export class Runner {
   private async checkHours() {
     const s = this.team.store, h = this.team.limits.hours_per_goal;
     if (s.get("goal_state") !== "active" || s.get("paused") || Date.now() - Number(s.get("started")) < h * 3600_000) return;
-    s.set("paused", "1"); s.log("runner", "pause", { hours: h });
+    s.set("paused", "hours"); s.log("runner", "pause", { hours: h });
     await this.team.askPerson("runner", `the team has worked on this goal for ${h} hours, which is the limit. I paused it. Run \`team resume\` to give it another ${h}.`, "hours");
   }
 
@@ -153,22 +153,23 @@ export class Runner {
   }
 
   private async deliver(a: Agent) {
-    const s = this.team.store, t = this.team;
-    if (s.get("paused")) return;
+    const s = this.team.store, t = this.team, paused = s.get("paused"), pass = (w: Record<string, any>) => w.kind === "pass";
+    // Nobody is woken in a pause. Only when the team paused itself, the person has to hear of that.
+    if (paused && !(paused === "hours" && t.waiting(a.name).some(pass))) return;
     const recent = s.one("select count(*) n from log where kind='wake' and at>? and json_extract(data,'$.agent')=?", Date.now() - 3600_000, a.name)!.n as number, capped = recent >= t.limits.wakes_per_hour;
     const handing = "look:" + a.watches, due = a.role === "checker" && s.get(handing); // the agent it follows is handing in, and waits for it
     if (a.role === "checker") { if (capped && !due) return; this.look(a, due || ""); } // it loses nothing by resting: what it missed comes with its next look
     else { this.team.ring(a.name); if (!this.pending(a).length) this.remind(a); }
-    const list = this.pending(a);
-    if (!list.length) { if (due) s.set(handing, null); return; } // it has read everything
-    if (capped && !due) {
+    const all = this.pending(a), rests = capped && !due, list = paused || rests ? all.filter(pass) : all;
+    if (!all.length) { if (due) s.set(handing, null); return; } // it has read everything
+    if (!list.length) {
       if (!s.get("capped:" + a.name)) {
         s.set("capped:" + a.name, "1");
         await t.askPerson("runner", `${a.name} was woken ${recent} times in the last hour, which is the limit. It will rest until the hour passes.`, "limit");
       }
       return;
     }
-    for (const k of ["capped:", "tidy:", "calls:"]) s.set(k + a.name, null);
+    for (const k of ["tidy:", "calls:", ...(rests ? [] : ["capped:"])]) s.set(k + a.name, null);
     t.answered(a.name, list);
     await this.engine.wake(a.session!, `${STAMP}\n${t.letter(list, "\n\n---\n\n")}`);
     const now = Date.now();

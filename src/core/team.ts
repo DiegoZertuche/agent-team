@@ -16,9 +16,9 @@ export type Brief = { to: string; title: string; body?: string; done: string; fi
 export type Plan = { briefs: (Omit<Brief, "to" | "needs"> & { key: string; role: string; needs?: string[] })[] };
 /** What one brief can have changed. What is left out stays as it is, and `add` goes below the body. */
 export type Change = { title?: string; body?: string; add?: string; done?: string; files?: string[]; needs?: number[]; verify?: boolean };
-/** you: the person. change: its brief reads differently now. note: from its checker. talk: another agent that mentioned it. news: something happened.
+/** you: the person. pass: from the team's own program for the person, who hears of it through the coordinator. change: its brief reads differently now. note: from its checker. talk: another agent that mentioned it. news: something happened.
  *  job: a brief or a check, which starts something new. rules: the rest of its instructions, given again. post: something new on the board that is not for it in particular. */
-export type Wake = "you" | "change" | "note" | "talk" | "news" | "job" | "rules" | "post";
+export type Wake = "you" | "pass" | "change" | "note" | "talk" | "news" | "job" | "rules" | "post";
 /** These go along with whatever else an agent hears. Nobody is woken for them. */
 export const ALONG: string[] = ["rules", "post"];
 export type Joined = { name: string; key: string };
@@ -90,15 +90,15 @@ export class Team {
     this.store.run("insert into wakes(agent,text,at,kind) values(?,?,?,?)", agent, text, at, kind);
   }
 
-  /** What this agent has not heard yet. What was said in a thread that rests comes later. */
+  /** What this agent has not heard yet. What was said in a thread that rests comes later, and what the person has settled by now is not passed on to them. */
   waiting(agent: string): Record<string, any>[] {
-    return this.store.all("select * from wakes where agent=? and delivered is null and at<=? order by at, id", agent, Date.now());
+    return this.store.all("select * from wakes where agent=? and delivered is null and at<=? and (kind<>'pass' or exists(select 1 from asks where asks.at=wakes.at and answer is null)) order by at, id", agent, Date.now());
   }
-  /** What came in for this agent while it was working, stamped, and handed over once. The person and a changed brief always get through. The rest has to fit. */
-  notes(by: Actor, kinds: Wake[] = ["you", "change", "note", "rules", "talk", "news", "post"], room = BESIDE): string {
+  /** What came in for this agent while it was working, stamped, and handed over once. What is from or for the person and a changed brief always get through. The rest has to fit. */
+  notes(by: Actor, kinds: Wake[] = ["you", "pass", "change", "note", "rules", "talk", "news", "post"], room = BESIDE): string {
     if (by.role === "person") return "";
     const l = this.waiting(by.name).filter((w) => kinds.includes(w.kind)), of = (...k: string[]) => l.filter((w) => k.includes(w.kind)), posts = of("post");
-    const fits = (w: Record<string, any>) => (w.text.length < room ? !!(room -= w.text.length) : false), go = new Set(of("you", "change"));
+    const fits = (w: Record<string, any>) => (w.text.length < room ? !!(room -= w.text.length) : false), go = new Set(of("you", "pass", "change"));
     for (const w of go) room -= w.text.length;
     for (const w of [...of("rules").slice(0, 1), ...of("note", "talk", "news")]) if (fits(w)) go.add(w);
     if (posts.length && fits({ text: headlines(posts) })) for (const w of posts) go.add(w);
@@ -160,7 +160,7 @@ export class Team {
   /** What an agent just heard ends its wait for an answer, when someone was talking to it. */
   answered(agent: string, heard: Record<string, any>[]) {
     if (heard.some((w) => ["you", "talk"].includes(w.kind)) && this.waits(agent)?.asked) this.store.set("wait:" + agent, null);
-    if (heard.some((w) => w.kind === "you")) this.calls(agent);
+    if (heard.some((w) => ["you", "pass"].includes(w.kind))) this.calls(agent);
   }
   /** The person should hear when this agent's turn ends: it has something for them, or they were talking to it. Most turns are not worth their time. */
   calls(agent: string) { this.store.set("calls:" + agent, "1"); }
@@ -237,8 +237,11 @@ export class Team {
     return "asked your person. End your turn; you will be woken with the answer.";
   }
   async askPerson(agent: string, text: string, kind: string, thread?: string) {
-    const p = await this.messages.post(agent, `question: @you ${text}`, thread);
-    this.store.run("insert into asks(agent,text,thread,kind,at) values(?,?,?,?,?)", agent, text, p.thread, kind, Date.now());
+    const p = await this.messages.post(agent, `question: @you ${text}`, thread), at = Date.now();
+    this.store.run("insert into asks(agent,text,thread,kind,at) values(?,?,?,?,?)", agent, text, p.thread, kind, at);
+    // The program has no session, and only the end of an agent's turn rings the person's phone. When a session itself needs them, the engine says so.
+    const c = this.store.agents().find((a) => a.role === "coordinator");
+    if (agent === "runner" && !kind.startsWith("session:") && c?.state === "active") this.wake(c.name, `From the program that runs the team, for your person:\n${quote(text)}\n\nThey hear of it on their phone only when you say it. Tell them in a few words, with what you know that helps them decide, and end your turn.`, "pass", at);
     this.store.log(agent, "ask", { text, kind }); this.calls(agent);
     this.alert(`${agent} needs you: ${short(text, 180)}`);
   }

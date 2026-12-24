@@ -8,7 +8,7 @@ import { as, boxes, e1, e2, lead, r1, running, team, wakes, you } from "./helper
 const tool = (x: any, a: string) => x.runner.hook({ event: "PostToolUse", cwd: `/w/${a}`, tool: "Bash" });
 const busy = (x: any, ...names: string[]) => { for (const n of names) x.engine.of(n).status.state = "busy"; };
 /** Deliver what is queued already, so that a test sees only what it causes itself. */
-const settle = async (x: any) => { for (let i = 0; i < 3; i++) await x.runner.tick(); };
+const settle = async (x: any) => { for (let i = 0; i < 4; i++) await x.runner.tick(); };
 const clock = (t: TestContext) => t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
 const HOUR = 3600_000;
 
