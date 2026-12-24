@@ -443,6 +443,14 @@ test("the goal cannot be reported finished while briefs are open", async () => {
   const x = await running(); x.t.brief(lead, B("one")); await noo(() => x.t.report(lead, "all done"), /1 briefs are still open/);
   x.t.cancel(lead, 1); await x.t.report(lead, "all done"); assert.equal(x.store.get("goal_state"), "finished"); assert.match(x.board.posts.at(-1)!.text, /@you all done[\s\S]*`team\/result`/);
 });
+test("a report that the board does not take still finishes the goal and alerts the person", async () => {
+  const x = await running(), heard: string[] = []; x.t.alert = (s) => heard.push(s); x.board.down = true;
+  const said = await x.t.report(lead, "all done\nand more");
+  assert.equal(x.store.get("goal_state"), "finished"); assert.deepEqual(heard, ["The goal is finished. all done"]);
+  assert.match(said, /goal is finished[\s\S]*not on the board: the board is down[\s\S]*your person/i);
+  assert.match(x.store.one("select data from log where kind='report'")!.data, /all done/); assert.match(x.store.one("select data from log where kind='error'")!.data, /the board is down/);
+  x.board.down = false; x.t.setGoal(you, "next"); assert.equal(await x.t.report(lead, "again"), "reported. The goal is finished."); assert.equal(heard.length, 2);
+});
 test("the report names the files that agents added to their briefs", async () => {
   const x = await running(); const { t } = x; t.brief(lead, B("old", { verify: false })); t.dispatch(); t.files(e1, 1, ["old.md"]); await t.done(e1, 1, "ok"); await t.report(lead, "first"); t.setGoal(you, "next");
   t.brief(lead, B("one", { verify: false })); t.dispatch(); const who = x.store.task(2)!.holder!; t.files(as(who), 2, ["b.ts", "c.ts"]); t.files(you, 2, ["mine.ts"]); await t.done(as(who), 2, "ok"); await t.report(lead, "second");

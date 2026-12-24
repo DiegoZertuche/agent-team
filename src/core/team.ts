@@ -902,8 +902,12 @@ export class Team {
     text = [text.trim(), `Everything is in the branch \`${this.branch()}\`. Merging it is up to you.`, this.checks(), models.length && `Models that the coordinator chose: ${models.join("; ")}`, added.length && `Files added to a brief after it was written:\n${added.join("\n")}`, noted.length && `What the team wrote down:\n${noted.join("\n")}`].filter(Boolean).join("\n\n");
     this.store.set("memory_changes", null);
     this.store.set("goal_state", "finished"); this.store.log(by.name, "report", { text }); this.calls(by.name);
-    await this.messages.post(by.name, `summary: @you ${text}`);
     this.alert(`The goal is finished. ${short(headline, 180)}`);
+    try { await this.messages.post(by.name, `summary: @you ${text}`); }
+    catch (e) {
+      const why = (e as Error).message; this.store.log("core", "error", { what: "report", message: why });
+      return `The goal is finished, and nothing has to be done again. But your report is not on the board: ${why}. So give your person the report here, in your last message. \`team office\` shows it to them too.`;
+    }
     return "reported. The goal is finished.";
   }
 

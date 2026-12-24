@@ -5,6 +5,8 @@ import { join } from "node:path";
 import type { Messages, Post } from "../../core/types.ts";
 import type { Context } from "../index.ts";
 
+const LONGEST = 10_000; // characters that the board takes in one message
+
 /** Messages on a private Openboard that belongs to this project and runs while the team runs.
  *  Every agent has its own login, so the board itself records who said what. */
 export default function openboard(ctx: Context): Messages {
@@ -79,8 +81,9 @@ export default function openboard(ctx: Context): Messages {
       if (!known.some((p: any) => p.handle === person)) await invitePerson("1s");
     },
     async post(agent, text, thread) {
-      const to = thread ? ["reply", thread] : ["post", channel];
-      const m = JSON.parse(await run([...to, "-", "--json"], agent, outgoing(text))).message;
+      const say = async (s: string, to?: string) => JSON.parse(await run([...(to ? ["reply", to] : ["post", channel]), "-", "--json"], agent, s)).message;
+      const [head, ...rest] = split(outgoing(text), LONGEST, "\n\n_(more in this thread)_"), m = await say(head, thread);
+      for (const s of rest) await say(s, m.thread_id);
       return { id: m.id, thread: m.thread_id };
     },
     async read(thread) {
@@ -114,4 +117,16 @@ function freePort() {
 async function answers(port: number) {
   const { connect } = await import("node:net");
   return new Promise<boolean>((ok) => { const c = connect(port, "127.0.0.1", () => { c.destroy(); ok(true); }); c.once("error", () => ok(false)); });
+}
+/** A long text in parts of at most `max`, cut between paragraphs, else lines, else words. A break near the start does not count,
+ *  because it would leave the first part almost empty. `more` ends every part but the last. */
+export function split(s: string, max: number, more: string): string[] {
+  if (s.length <= max) return [s];
+  const parts: string[] = [], room = max - more.length;
+  for (s = s.trimEnd(); s.length > max; ) {
+    let at = ["\n\n", "\n", " "].map((b) => s.lastIndexOf(b, room)).find((i) => i > room / 2) ?? room;
+    if (!s.slice(0, at).isWellFormed()) at--; // not in the middle of an emoji
+    parts.push(s.slice(0, at) + more); s = s.slice(at).replace(/^(\n+| )/, "");
+  }
+  return [...parts, s];
 }
