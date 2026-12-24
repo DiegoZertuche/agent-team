@@ -62,7 +62,7 @@ export async function stage(o: { phone?: boolean; width?: number; height?: numbe
     press: (inside: string, label: string) => p.js(`[...document.querySelectorAll(${JSON.stringify(inside + " button")})].find((b) => b.innerText.trim().startsWith(${JSON.stringify(label)})).click()`),
     /** One picture, of the whole window or of one part of the page. */
     async shot(part?: string, type: "png" | "jpeg" = "png"): Promise<Buffer> {
-      const clip = part && await p.js(`(() => { const b = document.querySelector(${JSON.stringify(part)}).getBoundingClientRect(); return { x: b.x + scrollX, y: b.y + scrollY, width: b.width, height: b.height, scale: 1 }; })()`);
+      const clip = part && await p.js(`(() => { const b = document.querySelector(${JSON.stringify(part)}).getBoundingClientRect(); return { x: b.x + scrollX, y: b.y + scrollY, width: b.width & ~3, height: b.height & ~3, scale: 1 }; })()`); // whole pixels at every scale in use, or the last line is half white
       return Buffer.from((await p.cdp("Page.captureScreenshot", { format: type, ...(clip && { clip, captureBeyondViewport: true }) })).result.data, "base64");
     },
     async close() {

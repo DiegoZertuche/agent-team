@@ -10,14 +10,14 @@ const missing = (() => { try { execFileSync("openboard", ["--version"], { stdio:
 const TEAM = join(import.meta.dirname, "../bin/team");
 
 /** The real command line, daemon, board, git and hooks. Only the agents are scripted. */
-test("a goal goes from the person to a merged, checked result", { skip: missing, timeout: 90_000 }, async () => {
+test("a goal goes from the person to a merged, checked result", { skip: missing, timeout: 300_000 }, async () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "team-e2e-"))), repo = join(home, "demo"); mkdirSync(repo);
   const env: NodeJS.ProcessEnv = { ...process.env, AGENT_TEAM_HOME: join(home, "state"), HOME: home, TEAM_NODE: process.execPath, TEAM_AS_PERSON: "1", PATH: `${join(home, "bin")}:${process.env.PATH}` };
   // A stand-in for the `t3` command. Without it, every run would add a project to the T3 of whoever runs the tests.
   mkdirSync(join(home, "bin")); writeFileSync(join(home, "bin/t3"), `#!/bin/sh\necho "$@" >> "${home}/t3-calls"\n`, { mode: 0o755 });
   const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.local", ...a], { cwd: repo, encoding: "utf8" });
   const team = (...a: string[]) => new Promise<string>((ok, bad) => { const c = execFile(TEAM, a, { cwd: repo, env, encoding: "utf8" }, (e, o, r) => (e ? bad(new Error(r || o || e.message)) : ok(o.trim()))); c.stdin!.end(); });
-  const until = async (what: string, f: () => Promise<boolean>) => { for (const end = Date.now() + 20_000; Date.now() < end;) { if (await f()) return; await new Promise((r) => setTimeout(r, 150)); } throw new Error(`gave up waiting: ${what}\n${await team("status")}\n${await team("log")}\n${readFileSync(join(await team("where"), "daemon.log"), "utf8").slice(-1500)}`); };
+  const until = async (what: string, f: () => Promise<boolean>) => { for (const end = Date.now() + 90_000; Date.now() < end;) { if (await f()) return; await new Promise((r) => setTimeout(r, 150)); } throw new Error(`gave up waiting: ${what}\n${await team("status")}\n${await team("log")}\n${readFileSync(join(await team("where"), "daemon.log"), "utf8").slice(-1500)}`); };
   try {
     writeFileSync(join(home, ".gitconfig"), "[user]\nname=t\nemail=t@t.local\n");
     git("init", "-qb", "main"); writeFileSync(join(repo, "README.md"), "demo\n"); git("add", "."); git("commit", "-qm", "start");

@@ -15,6 +15,6 @@ test("a repo's settings are filled in with defaults, and ones that cannot work a
 });
 test("in a folder without a team, the person hears how to start one, and a repo that git cannot read is not called empty", () => {
   const dir = mkdtempSync(join(tmpdir(), "team-plain-"));
-  try { assert.throws(() => project(dir), /no team in this folder[\s\S]*`team up`/); writeFileSync(join(dir, ".git"), "gitdir: gone"); assert.throws(() => project(dir), /git cannot read this repo[\s\S]*gone/); }
+  try { assert.throws(() => project(dir), /no team in this folder[\s\S]*`team up`/); writeFileSync(join(dir, ".git"), "gitdir: gone"); assert.throws(() => project(dir), /git cannot read this repo[\s\S]*fatal: /); }
   finally { rmSync(dir, { recursive: true, force: true }); }
 });

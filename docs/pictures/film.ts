@@ -20,7 +20,8 @@ export async function film(dir: string) {
   try {
     planned(c); await st.open(); await st.press("#panel", "Go in"); await st.advance(3000);
     // Closer to the room than the page goes, without its button, and with a line below that says what is going on.
-    await st.p.js(`(() => { const s = new CSSStyleSheet(); s.replaceSync("#back{display:none} .floorwrap{border:0;border-radius:0;overflow:hidden} canvas{width:104.6%;margin:-2.3%} #says{display:flex;align-items:center;gap:9px;padding:13px 20px 15px;background:var(--ink);color:#fff;font:500 18.5px/1.3 var(--body)} #says i{width:9px;height:9px;border-radius:50%;background:#53618a} #says i.on{background:#ffd9a0} #says span{margin-left:10px}"); document.adoptedStyleSheets = [s]; document.querySelector(".stage").insertAdjacentHTML("beforeend", '<div id="says"></div>'); })()`);
+    // Around the room it is as dark as the line, because white edges stand out on a dark page.
+    await st.p.js(`(() => { const s = new CSSStyleSheet(); s.replaceSync("#back{display:none} .floorwrap{border:0;border-radius:0;overflow:hidden;background:var(--ink)} canvas{width:104.6%;margin:-2.3%;clip-path:inset(31px round 14px)} #says{display:flex;align-items:center;gap:9px;padding:13px 20px 15px;background:var(--ink);color:#fff;font:500 18.5px/1.3 var(--body)} #says i{width:9px;height:9px;border-radius:50%;background:#53618a} #says i.on{background:#ffd9a0} #says span{margin-left:10px}"); document.adoptedStyleSheets = [s]; document.querySelector(".stage").insertAdjacentHTML("beforeend", '<div id="says"></div>'); })()`);
     await st.advance(200); await say(0); await run(2800);
 
     c.answered(); c.busy("coordinator", "coordinator-checker"); await st.news(); await say(1); await run(700);
@@ -32,9 +33,9 @@ export async function film(dir: string) {
     c.post(e1, "Yes, take it", t); c.busy(e2); await st.news(); await run(2600);
     c.post(r1, "40 MB holds a national park"); await st.news(); await run(3000);
 
-    await say(3); c.join("verifier-1"); c.busy("verifier-1"); c.rests(e1, `${e1}-checker`, r1, `${r1}-checker`); c.state(save, "review", "verifier-1"); c.state(1, "done"); await st.news(); await run(2700);
+    await say(3); c.join("verifier-1"); c.busy("verifier-1"); c.rests(e1, `${e1}-checker`); c.state(save, "review", "verifier-1"); c.state(1, "done"); await st.news(); await run(2700);
     c.post("verifier-1", "Works in flight mode"); await st.news(); await run(2000);
-    c.leave("verifier-1"); c.state(save, "done"); c.s.run("update tasks set state='done' where holder in ('engineer-3','researcher-2')"); c.rests("engineer-3", "engineer-3-checker", "researcher-2"); await st.news(); await run(1200);
+    c.leave("verifier-1"); c.state(save, "done"); c.s.run("update tasks set state='done' where holder in ('engineer-3','researcher-2')"); c.rests(r1, `${r1}-checker`, "engineer-3", "engineer-3-checker", "researcher-2"); await st.news(); await run(1200);
 
     await say(4); c.s.run("update tasks set state='done'"); c.rests(e2, "engineer-4", "coordinator", "coordinator-checker"); c.s.log("coordinator", "report", { text: "The map works without signal." }); c.s.set("goal_state", "finished"); await st.news(); await run(3600);
     if (st.p.problems.length) throw new Error(st.p.problems.join("\n"));
