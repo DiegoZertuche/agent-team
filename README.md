@@ -31,7 +31,7 @@ You tell a coordinator what you want. It asks what it needs to know, comes back 
 - **They work like colleagues.** They post what they find on a board, ask each other, and agree on who changes what. You can read all of it and join in.
 - **Someone always looks along.** A checker follows each agent and speaks up when something looks wrong. A verifier that has seen none of the history can test finished work.
 - **Your branch is left alone.** The result is in `team/result`. You merge it when you are happy with it. The team never pushes.
-- **The coordinator decides how big the team gets.** Up to 20 agents do the work at one time, and you can change that.
+- **The coordinator decides how big the team gets.** You can choose how many agents work at the same time.
 
 > [!NOTE]
 > This is an early version. It runs Claude Code inside T3 Code, on a Mac. A team uses a lot more of your Claude plan than one agent does. [What it costs](docs/settings.md#what-it-costs) says how to spend less.
@@ -132,12 +132,6 @@ Every team on your computer has a room. You see who is working, who waits for wh
 No agent gets work until its session has shown that the guardrails run, and one with full access gets no work at all. They block commands that cannot be undone and anything that leaves the repo, such as `git push`, and every action is logged.
 
 These rules keep honest agents from making mistakes. **They are not a wall**, because all agents run as your user on your computer. [What the team can reach, and what it keeps](docs/safety.md).
-
-## Where this comes from
-
-The roles, and work that moves by brief, follow what has been published about the agent teams that Anthropic uses for its own work, mostly in [METR's alignment assessment](https://metr.org/blog/2026-12-22-anthropic-alignment-assessment/) and [control assessment](https://metr.org/anthropic-control-assessment-dec-2026.pdf). This project has no connection to Anthropic, and much of how those teams work is not public.
-
-These parts are choices of this project: you approve the first briefs, work is refused until it has what others finished before it, how the shared memory works, and all of the limits.
 
 ## Help build it
 
