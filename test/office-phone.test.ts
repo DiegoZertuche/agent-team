@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ownPort } from "./port.ts";
+import { letGo, ownPort } from "./port.ts";
 
 const NAME = "my-mac.tail1234.ts.net", OTHERS = { TCP: { 443: { HTTPS: true }, 4870: { HTTPS: true } }, Web: { [`${NAME}:443`]: { Handlers: { "/": { Proxy: "http://127.0.0.1:4300" } } }, [`${NAME}:4870`]: { Handlers: { "/": { Proxy: "http://127.0.0.1:3773" } } } } };
 /** A stand-in for `tailscale` that keeps what is shared in a file, and answers like Tailscale 1.102 does. */
@@ -48,7 +48,7 @@ test("`team office --phone` gives the phone an address of its own, and takes onl
   assert.match((await o.team(["office", "--phone", "off"])).out, /no address/); assert.ok(!o.calls().some((c) => /reset|funnel/.test(c)));
 });
 test("the phone's address goes on working when the office starts again, and goes when it is closed", { timeout: 60_000 }, async (t) => {
-  const o = setUp(t), port = await ownPort(); o.put("office.json", { port }); const first = linkIn((await o.team(["office", "--phone"])).out), { key } = o.kept(), stop = async () => { await fetch(`http://127.0.0.1:${port}/stop`, { method: "POST", headers: { "x-office-key": key }, body: "{}" }); while (await fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false)) await new Promise((r) => setTimeout(r, 50)); };
+  const o = setUp(t), port = await ownPort(); o.put("office.json", { port }); const first = linkIn((await o.team(["office", "--phone"])).out), { key } = o.kept(), stop = async () => { await fetch(`http://127.0.0.1:${port}/stop`, { method: "POST", headers: { "x-office-key": key }, body: "{}" }); await letGo(port); };
   await stop(); const c = await o.team(["office"]); assert.equal(c.code, 0, c.err); assert.equal(o.kept().port, port); assert.equal((await o.phone("/state", {}, first.host, key)).status, 200);
   // Its port was taken by something else in the meantime, so the address has to follow it.
   await stop(); const other = createServer((_, r) => r.end("{}")); await new Promise<void>((ok) => other.listen(port, "127.0.0.1", ok));

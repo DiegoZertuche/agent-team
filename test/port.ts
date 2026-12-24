@@ -7,3 +7,10 @@ export async function ownPort(): Promise<number> {
     if (free) return port;
   }
 }
+
+/** Wait until nobody listens at a port any more. A request that is cut off is not enough: a program that stops ends its connections a moment before it lets go of the port. */
+export async function letGo(port: number) {
+  for (const end = Date.now() + 20_000; Date.now() < end; await new Promise((r) => setTimeout(r, 50)))
+    if (await fetch(`http://127.0.0.1:${port}/`).then(() => false, (e) => e.cause?.code === "ECONNREFUSED")) return;
+  throw new Error(`something still listens at port ${port}`);
+}
