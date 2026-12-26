@@ -258,6 +258,14 @@ const rich = (s) => `<div class="text">${esc(s).replace(/`([^`\n]+)`/g, "<code>$
 const clock = (at) => { const d = new Date(at), t = d.toTimeString().slice(0, 5); return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${t}`; };
 const button = (text, act, room, more = {}, main = false) => `<button type="button"${main ? ' class="primary"' : ""} data-act="${act}" data-room="${esc(room)}"${Object.entries(more).map(([k, v]) => ` data-${k}="${esc(v)}"`).join("")}>${text}</button>`;
 const form = (key, act, room, more, hint, text) => `<form data-act="${act}" data-room="${esc(room)}" data-key="${esc(key)}"${Object.entries(more).map(([k, v]) => ` data-${k}="${esc(v)}"`).join("")}><textarea name="text" aria-label="${esc(hint)}" placeholder="${esc(hint)}"></textarea><div class="actions"><button${act === "answer" && more.kind !== "question" ? "" : ' class="primary"'}>${text}</button></div></form>`;
+/** Where the person writes to an agent. It stays in view while they read on. */
+const talk = (r, a, key) => `<div class="talk">${form(key, "tell", r.id, { agent: a.name }, r.d.asks.some((q) => q.who === a.name) ? `Say something else to ${a.name}` : `Message ${a.name}`, "Send")}${told(key)}</div>`;
+const talkTo = (r) => (r.d.up && r.d.agents.some((a) => a.role === "coordinator" && a.doing !== "arriving") ? `<button type="button" data-talk="${esc(r.id)}">Talk to the coordinator</button>` : "");
+/** What an agent posted, and what the person told it. An answer to them is shown in full. */
+function talked(r, a) {
+  const start = `your person told ${a.name}: `, mine = new Set(r.d.posts.filter((p) => p.author === "runner" && p.text.startsWith(start)).map((p) => p.thread));
+  return r.d.posts.filter((p) => p.author === a.name || (p.author === "runner" && p.text.startsWith(start))).slice(-6).reverse().map((p) => (p.author === "runner" ? `<time>${clock(p.at)} you</time>${rich(p.text.slice(start.length))}` : `<time>${clock(p.at)} ${esc(a.name)}</time>${rich(mine.has(p.thread) ? p.text : clip(p.text, 600))}`));
+}
 const list = (items) => (items.length ? `<ul class="list">${items.map((i) => `<li>${i}</li>`).join("")}</ul>` : '<p class="where">nothing yet</p>');
 const said = new Map(), told = (key) => (said.has(key) ? `<p class="said${said.get(key).bad ? " bad" : ""}" role="status">${esc(said.get(key).text)}</p>` : "");
 
@@ -283,27 +291,27 @@ function panel() {
   if (sel.kind === "agent") {
     const a = agents.get(sel.id); if (!a || a.leaving) { sel = view && view !== "free" ? { kind: "room", id: view } : { kind: "front" }; return panel(); }
     const r = a.room, asks = r.d.asks.filter((q) => q.who === a.name), checker = r.d.agents.find((x) => x.watches === a.name), notes = r.d.notes.filter((n) => n.to === a.name || n.by === a.name), key = `${r.id}/${a.name}`;
-    return `<h2>${esc(a.name)}</h2><p class="where">${a.role}${a.watches ? `, follows ${esc(a.watches)}` : ""} in ${esc(r.name)}</p>${pill(a)}${down(r)}${asks.map((q) => askCard(r, q)).join("")}
+    return `<h2>${esc(a.name)}</h2><p class="where">${a.role}${a.watches ? `, follows ${esc(a.watches)}` : ""} in ${esc(r.name)}</p>${pill(a)}${down(r)}${asks.map((q) => askCard(r, q)).join("")}${!r.d.up ? "" : a.role === "checker" || a.doing === "arriving" ? told(key) : talk(r, a, key)}
       ${a.doing === "reporting" ? `<h3>Its report</h3>${rich(r.d.report)}` : ""}${a.doing === "waiting" && a.waits ? `<h3>Waiting for</h3>${rich(a.waits.why)}` : ""}${a.question ? `<h3>${a.task?.state === "blocked" ? "Blocked, because" : "Asked"}</h3>${rich(a.question)}` : ""}
       ${worker(a) || a.role === "verifier" ? `<h3>Current brief</h3>${a.task ? `<b>${esc(a.task.title)}</b>${a.task.body ? `<details data-open="${esc(key)}/brief"><summary>What was asked</summary>${rich(a.task.body)}</details>` : ""}` : '<p class="where">none</p>'}` : ""}
+      ${a.role === "checker" ? "" : `<h3>Latest posts</h3>${list(talked(r, a))}`}
       <h3>Latest steps</h3>${list([...a.steps].reverse().map((s) => `<time>${clock(s.at)}</time>${esc(s.text)}`))}
       ${checker || a.role === "checker" ? `<h3>Notes from ${a.role === "checker" ? "it" : "its checker"}</h3>${list([...notes].reverse().map((n) => `<time>${clock(n.at)}</time>${rich(n.text)}`))}` : ""}
-      ${a.role === "checker" ? "" : `<h3>Its latest posts</h3>${list(r.d.posts.filter((p) => p.author === a.name).slice(-4).reverse().map((p) => `<time>${clock(p.at)}</time>${rich(clip(p.text, 600))}`))}`}
-      ${r.d.up ? `${a.role === "checker" || a.doing === "arriving" ? "" : form(key, "tell", r.id, { agent: a.name }, `Say something to ${a.name}. It hears you at its next step`, "Send")}${told(key)}<h3>Everything it did</h3><div class="actions">${button("Open its session", "open", r.id, { agent: a.name, key })}</div>` : ""}`;
+      ${r.d.up ? `<h3>Everything it did</h3><div class="actions">${button("Open its session", "open", r.id, { agent: a.name, key })}</div>` : ""}`;
   }
   if (sel.kind === "free") return `<h2>Free room</h2><p>In your terminal, go to a folder, new or existing, and start a team:</p><pre>mkdir my-project &amp;&amp; cd my-project\nteam up</pre><p>Its room shows up here by itself. Then go in and say what you want done.</p>`;
   const r = rooms.find((x) => x.id === sel.id);
   if (sel.kind === "board" && r) return `<h2>Board</h2><p class="where">${esc(r.name)}, newest first. <code>team board</code> opens the board itself, with its threads.</p>${list([...r.d.posts].reverse().map(post))}`;
   if ((sel.kind === "room" || sel.kind === "you") && r) {
     const d = r.d;
-    return `<h2>${esc(r.name)}</h2>${down(r)}${d.asks.length ? `<p class="where">${d.asks.length === 1 ? "One thing waits" : `${d.asks.length} things wait`} for you</p>${d.asks.map((q) => askCard(r, q)).join("")}` : '<p class="where">Nothing waits for you</p>'}
+    return `<h2>${esc(r.name)}</h2>${down(r)}${d.asks.length ? `<p class="where">${d.asks.length === 1 ? "One thing waits" : `${d.asks.length} things wait`} for you</p>${d.asks.map((q) => askCard(r, q)).join("")}` : '<p class="where">Nothing waits for you</p>'}${talkTo(r) && `<div class="actions">${talkTo(r)}</div>`}
       ${d.problems.length ? `<h3>Problems</h3>${list(d.problems.map(esc))}` : ""}${d.report ? `<h3>Report</h3>${rich(d.report)}` : ""}${goalForm(r)}
       ${d.goal ? `<h3>Goal${d.goal_state === "finished" ? ", met" : ""}</h3>${d.goal.length > 260 ? `<details data-open="${esc(r.id)}/goal"><summary>${esc(clip(d.goal.replace(/\s+/g, " "), 200))}</summary>${rich(d.goal)}</details>` : rich(d.goal)}` : ""}
       <h3>Briefs, ${d.done} of ${d.total} done</h3><progress max="${d.total || 1}" value="${d.done}"></progress>${d.tasks.length ? list(d.tasks.map((t) => `${t.state === "done" ? "✓" : t.id + "."} ${esc(t.title)}<br><time>${{ ready: "waiting", working: "being done", blocked: "blocked", review: "being checked", done: "done" }[t.state]}${t.holder ? `, ${esc(t.holder)}` : `, for ${/^[aeiou]/.test(t.role) ? "an" : "a"} ${t.role}`}</time>`)) : ""}
       ${d.up && d.goal_state === "active" ? `<h3>All of them at once</h3><div class="actions">${d.paused ? button("Let them go on", "resume", r.id, { key: r.id }, true) : button("Pause the team", "pause", r.id, { key: r.id })}</div>${told(r.id)}` : ""}`;
   }
   sel = { kind: "front" }; const n = rooms.reduce((s, x) => s + x.d.asks.length, 0);
-  return `<h2>Front office</h2><p class="where">${n ? `${n} ${n === 1 ? "thing waits" : "things wait"} for you` : "Nothing waits for you"}</p>${rooms.map((x) => `${x.d.asks.map((q) => `<h3>${esc(x.name)}, ${esc(q.who)}</h3>${askCard(x, q)}`).join("")}`).join("")}<h3>Teams</h3>${list(rooms.map((x) => `<b>${esc(x.name)}</b><br>${x.d.up ? `${x.d.done} of ${x.d.total} briefs done${x.d.goal_state === "finished" ? ", the goal is met" : ""}` : "stopped"}<div class="actions"><button type="button" data-go="${esc(x.id)}">Go in</button></div>`))}`;
+  return `<h2>Front office</h2><p class="where">${n ? `${n} ${n === 1 ? "thing waits" : "things wait"} for you` : "Nothing waits for you"}</p>${rooms.map((x) => `${x.d.asks.map((q) => `<h3>${esc(x.name)}, ${esc(q.who)}</h3>${askCard(x, q)}`).join("")}`).join("")}<h3>Teams</h3>${list(rooms.map((x) => `<b>${esc(x.name)}</b><br>${x.d.up ? `${x.d.done} of ${x.d.total} briefs done${x.d.goal_state === "finished" ? ", the goal is met" : ""}` : "stopped"}<div class="actions"><button type="button" data-go="${esc(x.id)}">Go in</button>${talkTo(x)}</div>`))}`;
 }
 
 /** Change a part of the page only when it is different, and keep what the person is typing, where they are, and what they opened. */
@@ -364,15 +372,18 @@ async function act(el, args) {
 }
 $("panel").addEventListener("input", (e) => { const f = e.target.closest("form[data-key]"); if (f) drafts.set(f.dataset.key, e.target.value); });
 $("panel").addEventListener("toggle", (e) => { const k = e.target.dataset?.open; if (k) opened[e.target.open ? "add" : "delete"](k); }, true);
+/** Enter sends a message, as in any chat. On a phone it starts a new line, because the button is right there. */
+$("panel").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !touch && e.target.closest(".talk form")) { e.preventDefault(); e.target.form.requestSubmit(); } });
 const given = (d) => ({ id: Number(d.id) || undefined, agent: d.agent, text: d.text });
 $("panel").addEventListener("submit", (e) => { e.preventDefault(); const f = e.target, text = f.elements.text.value.trim(); if (text) act(f, { ...given(f.dataset), text }); else f.elements.text.focus(); });
-$("panel").addEventListener("click", (e) => { const g = e.target.closest("[data-go]"), b = e.target.closest("button[data-act]"); if (g) goIn(g.dataset.go); else if (b) act(b, given(b.dataset)); });
+$("panel").addEventListener("click", (e) => { const g = e.target.closest("[data-go]"), t = e.target.closest("[data-talk]"), b = e.target.closest("button[data-act]"); if (g) goIn(g.dataset.go); else if (t) talkWith(t.dataset.talk); else if (b) act(b, given(b.dataset)); });
 
 /* ---------- moving around ---------- */
 /** On a phone the keyboard goes when they are done with a field, and what they asked for is brought into view. */
 const done = () => { if (touch && document.activeElement?.tagName === "TEXTAREA") document.activeElement.blur(); };
 const bring = (el) => { if (tall()) el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }); }, stage = document.querySelector(".stage");
 const choose = (s) => { done(); sel = s; $("panel").scrollTop = 0; refresh(); if (s.kind === "agent" || s.kind === "board") bring($("panel")); };
+const talkWith = (id) => { const a = crew(rooms.find((r) => r.id === id)).find((x) => x.role === "coordinator"); if (!a) return; if (view !== id) zoomTo(id); choose({ kind: "agent", id: a.id }); $("panel").querySelector(".talk textarea")?.focus({ preventScroll: true }); };
 const goFront = () => { zoomTo(null); choose({ kind: "front" }); }, goIn = (id) => { zoomTo(id); choose({ kind: "room", id }); bring(stage); };
 narrow.addEventListener("change", () => { fit(); refresh(); });
 const within = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h, roomAt = (p) => [...rooms, free].find((r) => within(p, r));

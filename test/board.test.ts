@@ -111,3 +111,7 @@ test("a search shows the newest twenty and says how many more there are", async 
   const x = await team(); for (let i = 1; i <= 25; i++) await x.t.messages.post("engineer-1", `note ${i}.`);
   await x.runner.tick(); const r = await x.t.search(e1, "note"); assert.equal(r.match(/^\[/gm)!.length, 20); assert.match(r, /note 25\./); assert.doesNotMatch(r, /note 5\./); assert.match(r, /5 older/);
 });
+test("an agent that the person wrote to from outside its session is told how an answer reaches them", async () => {
+  const x = await running(); await x.t.tell(you, "engineer-1", "why tabs?"); const { thread, text } = x.board.posts.at(-1)!; assert.equal(text, "your person told engineer-1: why tabs?");
+  const heard = wakes(x, "engineer-1").at(-1)!; assert.match(heard, /^From your person:\nwhy tabs\?\n\n\(/); assert.ok(heard.includes(`team post "…" --thread ${thread}`), heard); await command(x.t, e1, "post", { text: "so that it lines up", thread }); assert.equal(x.board.posts.at(-1)!.thread, thread);
+});

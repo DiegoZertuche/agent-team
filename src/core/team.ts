@@ -287,8 +287,8 @@ export class Team {
     if (by.role !== "person") refuse("only your person can do this. Use `team post` and mention the agent");
     if (!this.store.agent(agent)) refuse(`there is no agent called ${agent}`);
     if (this.stopped(agent)) refuse(`${agent} has stopped. Tell the coordinator instead, or write in its session (\`team open ${agent}\`)`);
-    await this.say("runner", `your person told ${agent}: ${text}`, [agent]);
-    this.wake(agent, `${FROM_YOU}:\n${text}`, "you");
+    const p = await this.say("runner", `your person told ${agent}: ${text}`, [agent]);
+    this.wake(agent, `${FROM_YOU}:\n${text}\n\n(They did not write this in your session, so they do not see what you say there. An answer reaches them with \`team post "…" --thread ${p.thread}\`.)`, "you");
     return `told ${agent}`;
   }
 

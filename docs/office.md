@@ -2,7 +2,7 @@
 
 ![One team's room, with the panel of the agent that is chosen](images/room.png)
 
-`team office` opens it. Each room is one of your teams, and everyone in it is a real agent: where it stands and what it does come from what the team keeps. Click an agent to see its latest steps and to talk to it.
+`team office` opens it. Each room is one of your teams, and everyone in it is a real agent: where it stands and what it does come from what the team keeps. Click an agent to see what it does and to write to it: the field is under its name, Enter sends, and its answer shows up right below. "Talk to the coordinator" takes you there from the front office or a room.
 
 | | |
 | --- | --- |
