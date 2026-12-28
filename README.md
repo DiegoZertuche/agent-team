@@ -1,3 +1,5 @@
+> **agent-team is now part of [agent-coordinator](https://github.com/DiegoZertuche/agent-coordinator).** New work happens there. This version keeps working, but it won't get updates. [How to move](https://github.com/DiegoZertuche/agent-coordinator/blob/main/docs/using-it.md#if-you-used-agent-team-by-itself)
+
 <p align="center">
   <img src="docs/images/banner.png" alt="agent-team. Give a goal to a team of coding agents. Watch them work, and talk to any of them." width="100%">
 </p>
